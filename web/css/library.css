@@ -1,0 +1,310 @@
+/* Bibliothek, Tags & Teams, Formular-Dialoge */
+
+/* ── Farbige Chips und Pillen (Farbe über --tag) ── */
+.chip--tag { display: inline-flex; align-items: center; gap: 7px; }
+.chip__dot, .tag-chip__dot, .tag-option__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tag, var(--text-3));
+}
+.chip--tag[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--tag) 13%, var(--bg));
+  border-color: color-mix(in srgb, var(--tag) 45%, var(--bg));
+  color: color-mix(in srgb, var(--tag) 85%, var(--text));
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tag, #6E6E73) 12%, var(--bg));
+  color: color-mix(in srgb, var(--tag, #6E6E73) 85%, var(--text));
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tag-pill--more { --tag: #6E6E73; }
+.tag-pill--edit { height: 28px; padding: 0 4px 0 10px; font-size: 13px; }
+.tag-pill--edit button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.tag-pill--edit button:hover { background: color-mix(in srgb, var(--tag) 20%, var(--bg)); }
+@media (pointer: coarse) { .tag-pill--edit { height: 34px; } .tag-pill--edit button { width: 30px; height: 30px; } }
+
+/* ── Bereich Tags & Teams ── */
+.tax-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+@media (max-width: 1023px) { .tax-grid { grid-template-columns: 1fr; } }
+.card__actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.tax-card__hint { margin: -8px 0 12px; font-size: 13px; color: var(--text-2); }
+.tax-group { padding: 14px 0; border-top: 1px solid var(--separator); }
+.tax-group__head { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-bottom: 8px; }
+.tax-group__dot { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.tax-group__dot--none { background: transparent; box-shadow: inset 0 0 0 1.5px var(--border); }
+.tax-group__name { font-size: var(--fs-headline); font-weight: 600; letter-spacing: -0.01em; }
+.tax-group__count { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.tax-group__actions { display: flex; gap: 2px; margin-left: auto; }
+.tax-group__empty { font-size: 13px; color: var(--text-3); }
+.tag-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: calc(var(--control-h) - 4px);
+  padding: 0 6px 0 12px;
+  border: 1px solid color-mix(in srgb, var(--tag) 30%, var(--bg));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tag) 8%, var(--bg));
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tag-chip:hover { background: color-mix(in srgb, var(--tag) 15%, var(--bg)); }
+.tag-chip:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.tag-chip__count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-list { list-style: none; margin: 0; padding: 0; }
+.team-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  border-top: 1px solid var(--separator);
+}
+.team-row__dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.team-row__name { font-weight: 600; }
+.team-row__meta { margin-left: auto; font-size: 13px; color: var(--text-2); }
+
+/* ── Formular-Dialoge ── */
+.dialog--form { width: min(440px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; }
+.dialog--wide { width: min(640px, 100%); }
+
+/* CoachThem-Import: Drills der PDF */
+.ct-head { margin: 4px 0 8px; }
+.ct-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.ct-row {
+  display: grid; grid-template-columns: 44px 120px 1fr; gap: 12px; align-items: center;
+  padding: 10px 12px 10px 0; border: 1px solid var(--separator); border-radius: var(--radius-m);
+}
+.ct-row__use { justify-self: center; width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+.ct-row__thumb {
+  width: 120px; aspect-ratio: 2 / 1; border-radius: 6px; overflow: hidden;
+  background: var(--ice); border: 1px solid var(--separator);
+}
+.ct-row__thumb img { width: 100%; height: 100%; object-fit: contain; display: block; background: var(--ice); }
+.ct-row__main { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ct-row__fields { display: flex; align-items: center; gap: 8px; }
+.ct-row__fields .input:first-child { flex: 1; min-width: 0; }
+.ct-row__min { width: 72px; flex: none; }
+.ct-row__unit { font-size: 13px; color: var(--text-2); }
+.ct-row__info { font-size: 13px; color: var(--text-2); }
+.ct-row__mode { width: 100%; }
+.ct-row:has(.ct-row__use:not(:checked)) .ct-row__thumb,
+.ct-row:has(.ct-row__use:not(:checked)) .ct-row__main { opacity: 0.45; }
+@media (max-width: 560px) {
+  .ct-row { grid-template-columns: 44px 1fr; }
+  .ct-row__thumb { display: none; }
+}
+.dialog__body { margin: 12px 0 20px; }
+.dialog__body .field:last-child { margin-bottom: 0; }
+.dialog__note { font-size: 13px; color: var(--text-2); }
+.dialog__extra { margin-right: auto; display: flex; gap: 8px; }
+.swatch-radio { position: relative; display: inline-grid; cursor: pointer; }
+.swatch-radio input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.swatch-radio input:checked + .swatch { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.swatch-radio input:focus-visible + .swatch { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.swatch-radio .swatch[style*="background:;"], .swatch-radio .swatch[style="background:"] {
+  background: repeating-linear-gradient(135deg, var(--bg-control) 0 4px, var(--bg) 4px 8px) !important;
+}
+@media (pointer: coarse) { .swatch-radio .swatch { width: 36px; height: 36px; } }
+
+/* ── Bibliothek ── */
+.library { display: flex; flex-direction: column; gap: 16px; }
+.library__toolbar { justify-content: space-between; }
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: var(--radius-l);
+  background: var(--bg-sidebar);
+}
+.filter-row { display: flex; align-items: flex-start; gap: 14px; }
+.filter-row__label {
+  flex: none;
+  width: 64px;
+  padding-top: 6px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.filter-row__items { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.filters .chip { background: var(--bg); }
+.filters .chip[aria-pressed="true"]:not(.chip--tag) { background: var(--accent-tint); }
+.tag-cluster { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tag-cluster__name { font-size: 12px; color: var(--text-3); margin-right: 2px; }
+.mini-select { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.input--sm { width: auto; height: calc(var(--control-h) - 4px); padding: 0 30px 0 10px; font-size: 13px; }
+.library__count { font-size: 13px; color: var(--text-2); }
+@media (max-width: 767px) { .filter-row { flex-direction: column; gap: 6px; } .filter-row__label { padding-top: 0; } }
+
+.drill-card-wrap { position: relative; }
+.drill-card-wrap .drill-card { height: 100%; }
+.drill-card__tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.drill-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.drill-card__teams { color: var(--text-2); }
+.team-dot { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; vertical-align: 1px; }
+.drill-card__menu {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--glass);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  color: var(--text);
+  cursor: pointer;
+}
+.drill-card__menu:hover { background: var(--bg); }
+.drill-card__menu:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .drill-card__menu { width: 44px; height: 44px; } }
+
+.popover-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 180px;
+  padding: 6px;
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  box-shadow: var(--shadow-float);
+}
+.popover-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.popover-menu button:hover, .popover-menu button:focus-visible { background: var(--bg-sidebar); outline: none; }
+.popover-menu .is-danger { color: var(--danger); }
+@media (pointer: coarse) { .popover-menu button { min-height: 44px; } }
+
+/* ── Tag-Auswahl im Drill-Editor ── */
+.tag-picker__chosen { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-picker__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tag-picker__add[aria-expanded="true"] { border-style: solid; background: var(--accent-tint); border-color: var(--accent-tint-border); }
+@media (pointer: coarse) { .tag-picker__add { height: 34px; } }
+.tag-picker__panel {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+}
+.search--sm { width: 100%; }
+.search--sm input { height: 32px; font-size: 13px; }
+@media (pointer: coarse) { .search--sm input { height: 40px; font-size: 16px; } }
+.tag-picker__options { max-height: 260px; overflow-y: auto; margin-top: 6px; }
+.tag-option-group__name { padding: 8px 6px 2px; font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.tag-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.tag-option:hover { background: var(--bg-sidebar); }
+.tag-option[aria-pressed="true"] { font-weight: 600; }
+.tag-option .icon { margin-left: auto; color: var(--accent); }
+.tag-option--create { margin-top: 4px; color: var(--accent); font-weight: 500; }
+.tag-option--create .icon { margin-left: 0; }
+@media (pointer: coarse) { .tag-option { min-height: 44px; } }
+.tag-picker__empty { padding: 8px 6px; font-size: 13px; color: var(--text-3); }
+.field__hint--flat { margin-top: 0; }
+.field__hint a { color: var(--accent); }
+
+/* Austausch-Dateien: Rückfrage „Für alle weiteren“ und Hinweis beim Ablegen */
+.check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); cursor: pointer; }
+.check-row input { width: 20px; height: 20px; accent-color: var(--accent); }
+body.is-file-over::after {
+  content: "Loslassen zum Importieren (.drill, .plan oder Bild)";
+  position: fixed; inset: 12px; z-index: 200; display: grid; place-items: center;
+  border: 3px dashed var(--accent); border-radius: var(--radius-l);
+  background: var(--accent-tint); color: var(--accent); font-size: var(--fs-headline); font-weight: 600;
+  pointer-events: none; opacity: 0.95;
+}

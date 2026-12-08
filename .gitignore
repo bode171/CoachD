@@ -1,0 +1,18 @@
+# Tauri / Rust
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+
+# Werkzeuge
+__pycache__/
+.venv/
+node_modules/
+
+# Keygen-Geheimschlüssel niemals einchecken
+*.key
+keygen-secret*
+*.coachd-key
+geheimer-schluessel*
+
+# Lokale Einstellungen (enthalten Pfade dieses PCs)
+.claude/

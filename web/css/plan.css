@@ -1,0 +1,223 @@
+/* CoachD – Plans (Liste und Editor). Farben nur über Variablen aus app.css. */
+
+/* ---------- Plan-Liste ---------- */
+.plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.plan-row-wrap { position: relative; }
+.plan-row {
+  display: flex; align-items: center; gap: 16px; min-height: 72px;
+  padding: 12px 64px 12px 12px; background: var(--bg); border-radius: var(--radius-m);
+  box-shadow: var(--shadow-card); color: var(--text); text-decoration: none;
+}
+.plan-row:hover { background: var(--hover); }
+.plan-row:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.plan-row__main { flex: 1; min-width: 0; }
+.plan-row__name { font-weight: 600; font-size: var(--fs-headline); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-row__meta { margin-top: 2px; font-size: var(--fs-caption); color: var(--text-2); }
+.plan-row__minutes { flex: 0 0 auto; font-size: var(--fs-caption); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.plan-row__minutes.is-over { color: var(--danger); font-weight: 600; }
+.plan-row__menu { top: 50%; right: 12px; transform: translateY(-50%); }
+.plan-date {
+  flex: 0 0 auto; width: 56px; height: 56px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; border-radius: var(--radius-s);
+  background: var(--accent-tint); color: var(--accent); line-height: 1.1;
+}
+.plan-date__wd, .plan-date__mon { font-size: 11px; font-weight: 500; }
+.plan-date__day { font-size: 20px; font-weight: 700; }
+.plan-date--template { background: var(--bg-control); color: var(--text-2); }
+
+/* ---------- Editor-Gerüst ---------- */
+.plan-body { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
+.plan-main { overflow: auto; padding: 24px 24px 48px; min-width: 0; }
+.plan-main > * { max-width: 860px; margin-left: auto; margin-right: auto; }
+.plan-sheet {
+  background: var(--bg); border-radius: var(--radius-l); box-shadow: var(--shadow-card);
+  padding: 20px 24px; margin-bottom: 16px;
+}
+.plan-name {
+  width: 100%; border: 0; background: transparent; color: var(--text);
+  font: 700 var(--fs-title) var(--font); padding: 4px 0; outline: none;
+}
+.plan-name::placeholder { color: var(--text-3); }
+.plan-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; }
+.plan-fields .input { width: 100%; }
+.plan-notes { display: flex; flex-direction: column; }
+.plan-notes .textarea { width: 100%; resize: vertical; }
+.plan-badge {
+  display: inline-block; margin-bottom: 4px; padding: 2px 10px; border-radius: 999px;
+  font-size: var(--fs-caption); font-weight: 600; background: var(--accent-tint); color: var(--accent);
+}
+.plan-editor__lib-toggle, .plan-library__close { display: none; }
+.plan-library__close { margin-left: auto; }
+
+/* Summe */
+.plan-summary { margin-bottom: 12px; }
+.plan-total__line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.plan-total__value { font-size: var(--fs-headline); font-weight: 700; font-variant-numeric: tabular-nums; }
+.plan-total__of { color: var(--text-2); }
+.plan-total__status { color: var(--text-3); font-size: var(--fs-caption); }
+.plan-total.is-over .plan-total__value, .plan-total.is-over .plan-total__status { color: var(--danger); }
+.plan-total__bar { margin-top: 8px; height: 6px; border-radius: 3px; background: var(--bg-control); overflow: hidden; }
+.plan-total__bar > span { display: block; height: 100%; max-width: 100%; background: var(--accent); border-radius: 3px; }
+.plan-total.is-over .plan-total__bar > span { background: var(--danger); }
+.goalie-badge {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px;
+  border-radius: 999px; font-size: var(--fs-caption); font-weight: 600; text-decoration: none;
+  background: var(--bg-control); color: var(--text-2);
+}
+.goalie-badge--ok { background: var(--accent-tint); color: var(--accent); }
+.goalie-badge--warn { background: var(--danger-tint); color: var(--danger); }
+
+/* Drill-Liste im Plan */
+.plan-items { list-style: none; padding: 0; margin-top: 0; margin-bottom: 0; display: flex; flex-direction: column; gap: 8px; }
+.plan-item {
+  display: grid; grid-template-columns: 44px 44px 96px minmax(0, 1fr) auto 34px;
+  align-items: center; gap: 10px; padding: 8px 10px 8px 4px;
+  background: var(--bg); border-radius: var(--radius-m); box-shadow: var(--shadow-card);
+}
+.plan-item--missing { grid-template-columns: 44px 44px minmax(0, 1fr) auto 34px; opacity: 0.7; }
+.plan-item.is-drag-source { opacity: 0.3; }
+.plan-item__grip, .lib-card__grip {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: var(--radius-s); background: transparent; color: var(--text-3);
+  cursor: grab; touch-action: none;
+}
+.plan-item__grip:hover { background: var(--hover); color: var(--text-2); }
+.plan-item__grip:focus-visible { outline: 3px solid var(--focus-ring); }
+.plan-item__time, .plan-item__index {
+  text-align: center; font-size: var(--fs-caption); font-weight: 600;
+  color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.plan-item__index {
+  width: 26px; height: 26px; line-height: 26px; margin: 0 auto;
+  border-radius: 50%; background: var(--bg-control);
+}
+.plan-item__thumb, .lib-card__thumb {
+  aspect-ratio: 2 / 1; border-radius: 6px; overflow: hidden;
+  background: var(--ice); border: 1px solid var(--separator);
+}
+.plan-item__thumb svg, .lib-card__thumb svg { display: block; width: 100%; height: 100%; }
+.plan-item__main { min-width: 0; }
+.plan-item__name {
+  display: block; font-weight: 600; color: var(--text); text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+a.plan-item__name:hover { color: var(--accent); }
+.plan-item__meta { margin-top: 2px; font-size: var(--fs-caption); color: var(--text-2); }
+.plan-item__note {
+  width: 100%; margin-top: 4px; padding: 4px 0; border: 0; border-bottom: 1px solid transparent;
+  background: transparent; color: var(--text); font: inherit; font-size: var(--fs-caption); outline: none;
+}
+.plan-item__note::placeholder { color: var(--text-3); }
+.plan-item__note:focus { border-bottom-color: var(--accent); }
+.goalie-chip {
+  display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; margin-left: 6px; padding: 0 6px; border-radius: 999px;
+  background: var(--bg-control); color: var(--text-2); font-weight: 600;
+}
+.goalie-chip.is-work { background: var(--accent-tint); color: var(--accent); }
+
+.stepper { display: inline-flex; align-items: center; gap: 2px; background: var(--bg-control); border-radius: var(--radius-s); padding: 2px; }
+.stepper button {
+  display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer;
+}
+.stepper button:hover { background: var(--bg); }
+.stepper input {
+  width: 40px; height: 30px; border: 0; background: transparent; color: var(--text);
+  font: inherit; font-weight: 600; text-align: center; -moz-appearance: textfield; appearance: textfield;
+}
+.stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.stepper__unit { font-size: var(--fs-caption); color: var(--text-2); padding-right: 4px; }
+@media (pointer: coarse) {
+  .stepper button { width: 44px; height: 44px; }
+  .plan-item { grid-template-columns: 44px 44px 96px minmax(0, 1fr) auto 44px; }
+}
+
+.plan-drop { list-style: none; height: 4px; margin: -2px 0; border-radius: 2px; background: var(--accent); }
+.plan-empty {
+  list-style: none; padding: 36px 24px; text-align: center; color: var(--text-2);
+  border: 2px dashed var(--border); border-radius: var(--radius-m);
+}
+.plan-empty__icon { color: var(--text-3); }
+.plan-empty__title { margin-top: 6px; font-weight: 600; color: var(--text); }
+.plan-empty__text { margin-top: 4px; font-size: var(--fs-caption); }
+.plan-editor.is-dragging .plan-empty { border-color: var(--accent); background: var(--accent-tint); }
+
+.drag-ghost {
+  position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 8px; max-width: 260px; padding: 10px 14px;
+  border-radius: var(--radius-m); background: var(--bg); color: var(--text);
+  box-shadow: var(--shadow-float); font-weight: 600; white-space: nowrap;
+}
+.drag-ghost span { overflow: hidden; text-overflow: ellipsis; }
+.plan-editor.is-dragging, .plan-editor.is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+
+/* Goalie-Check */
+.goalie-check {
+  margin-top: 16px; padding: 16px 20px; background: var(--bg);
+  border-radius: var(--radius-l); box-shadow: var(--shadow-card);
+}
+.goalie-check__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; scroll-margin-top: 24px; }
+.goalie-check__icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--bg-control); color: var(--text-2); }
+.goalie-check__icon--ok { background: var(--accent-tint); color: var(--accent); }
+.goalie-check__icon--warn { background: var(--danger-tint); color: var(--danger); }
+.goalie-check__title { margin: 0; font-size: var(--fs-headline); }
+.goalie-check__summary { color: var(--text-2); font-size: var(--fs-caption); }
+.goalie-check__text, .goalie-check__ok { margin: 10px 0 0; color: var(--text-2); }
+.goalie-check__warnings { margin: 10px 0 0; padding: 10px 12px 10px 30px; border-radius: var(--radius-s); background: var(--danger-tint); color: var(--danger); }
+.goalie-check__warnings li + li { margin-top: 4px; }
+.goalie-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: var(--fs-caption); }
+.goalie-table th { text-align: left; color: var(--text-3); font-weight: 600; }
+.goalie-table th, .goalie-table td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--separator); }
+.goalie-table td:nth-child(2), .goalie-table td:nth-child(3) { font-variant-numeric: tabular-nums; }
+.goalie-check__note { margin: 8px 0 0; color: var(--text-3); font-size: var(--fs-caption); }
+
+/* Bibliothek rechts */
+.plan-library {
+  display: flex; flex-direction: column; min-height: 0; gap: 10px; padding: 16px;
+  background: var(--bg); border-left: 1px solid var(--separator);
+}
+.plan-library__head { display: flex; align-items: center; gap: 8px; }
+.plan-library__head .search { flex: 1; }
+.plan-library__title { margin: 0; font-size: var(--fs-headline); }
+.plan-library__hint { margin: 0; font-size: var(--fs-caption); color: var(--text-3); }
+.plan-library__list { list-style: none; margin: 0 -4px; padding: 0 4px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.plan-library__empty { padding: 24px 8px; text-align: center; color: var(--text-2); font-size: var(--fs-caption); }
+.lib-card {
+  display: grid; grid-template-columns: 32px 72px minmax(0, 1fr) 34px; align-items: center; gap: 8px;
+  padding: 6px 6px 6px 0; border-radius: var(--radius-m); border: 1px solid var(--separator);
+  background: var(--bg); cursor: grab; user-select: none; -webkit-user-select: none;
+}
+.lib-card:hover { border-color: var(--accent-tint-border); }
+.lib-card__grip { width: 32px; }
+.lib-card__main { min-width: 0; }
+.lib-card__name { font-weight: 600; font-size: var(--fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-card__meta { font-size: var(--fs-caption); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-card__in { font-size: 11px; font-weight: 600; color: var(--accent); }
+@media (pointer: coarse) {
+  .lib-card { grid-template-columns: 44px 72px minmax(0, 1fr) 44px; }
+  .lib-card__grip { width: 44px; }
+}
+
+/* Schmal (iPad hochkant): Bibliothek als Seitenleiste */
+@media (max-width: 1023px) {
+  .plan-body { grid-template-columns: minmax(0, 1fr); }
+  .plan-library {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(360px, 92%); z-index: 20;
+    box-shadow: var(--shadow-float); transform: translateX(105%); transition: transform 0.22s ease;
+  }
+  .plan-editor.is-library-open .plan-library { transform: none; }
+  .plan-editor__lib-toggle, .plan-library__close { display: inline-flex; }
+}
+@media (max-width: 700px) {
+  .plan-main { padding: 16px 12px 40px; }
+  .plan-item { grid-template-columns: 44px 32px minmax(0, 1fr) auto 34px; }
+  .plan-item__thumb { display: none; }
+}
+
+/* Obere Leiste: auf schmalen Fenstern steckt „Als Vorlage sichern“ in „Sichern als …“ */
+@media (max-width: 1100px) {
+  .plan-editor__tpl { display: none; }
+}
+@media (max-width: 860px) {
+  .plan-editor .editor__divider { display: none; }
+}

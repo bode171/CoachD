@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 38 480 270" width="480" height="270">
+  <title>CoachD</title>
+  <defs>
+    <!-- weicher Schatten unter dem Puck -->
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#000000" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <!-- gewölbte Seitenfläche: dunkel – heller Glanz links – dunkel -->
+    <linearGradient id="side" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#060607"/>
+      <stop offset="0.10" stop-color="#18181B"/>
+      <stop offset="0.24" stop-color="#4C4C54"/>
+      <stop offset="0.36" stop-color="#24242A"/>
+      <stop offset="0.68" stop-color="#121215"/>
+      <stop offset="1" stop-color="#050506"/>
+    </linearGradient>
+    <linearGradient id="sideShade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.38"/>
+    </linearGradient>
+    <!-- Oberseite etwas heller -->
+    <radialGradient id="top" cx="42%" cy="38%" r="68%">
+      <stop offset="0" stop-color="#36363C"/>
+      <stop offset="1" stop-color="#2A2A2E"/>
+    </radialGradient>
+    <!-- Lichtkante an der vorderen Oberkante -->
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.28" stop-color="#FFFFFF" stop-opacity="0.6"/>
+      <stop offset="0.62" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="240" cy="266" rx="226" ry="36" fill="url(#shadow)"/>
+
+  <path d="M40 110 V200 A200 62 0 0 0 440 200 V110 A200 62 0 0 1 40 110 Z" fill="url(#side)"/>
+  <path d="M40 110 V200 A200 62 0 0 0 440 200 V110 A200 62 0 0 1 40 110 Z" fill="url(#sideShade)"/>
+
+  <ellipse cx="240" cy="110" rx="200" ry="62" fill="url(#top)"/>
+  <ellipse cx="240" cy="110" rx="166" ry="51.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="2"/>
+  <ellipse cx="240" cy="110" rx="126" ry="39" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2"/>
+
+  <path d="M40 110 A200 62 0 0 0 440 110" fill="none" stroke="url(#rim)" stroke-width="2.5"/>
+
+  <text x="240" y="238" text-anchor="middle"
+        font-family="Inter, 'Segoe UI Variable Display', 'Segoe UI', Arial, sans-serif"
+        font-size="60" font-weight="700" letter-spacing="-1.2"><tspan fill="#FFFFFF">Coach</tspan><tspan fill="#4DA3FF">D</tspan></text>
+</svg>

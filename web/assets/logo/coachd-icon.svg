@@ -1,0 +1,24 @@
+<!-- Erzeugt von tools/build_logo.py – nicht von Hand bearbeiten -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>CoachD</title>
+  <defs>
+    <radialGradient id="face" cx="40%" cy="34%" r="72%">
+      <stop offset="0" stop-color="#3A3A41"/>
+      <stop offset="1" stop-color="#1E1E22"/>
+    </radialGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rand des Pucks (Seitenfläche, von oben gerade noch sichtbar) -->
+  <circle cx="128" cy="128" r="122" fill="#0B0B0D"/>
+  <!-- Oberseite -->
+  <circle cx="128" cy="128" r="114" fill="url(#face)"/>
+  <circle cx="128" cy="128" r="113" fill="none" stroke="url(#edge)" stroke-width="2"/>
+  <circle cx="128" cy="128" r="96" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="2.5"/>
+
+  <path fill="#4DA3FF" d="M125.03 182H86.13V71.41H125.4Q142.02 71.41 154.01 78.06Q165.99 84.7 172.45 97.06Q178.91 109.41 178.91 126.63Q178.91 143.93 172.45 156.32Q165.99 168.71 153.9 175.36Q141.8 182 125.03 182ZM108.77 162.48H123.91Q139.87 162.48 148.11 153.87Q156.35 145.26 156.35 126.63Q156.35 108.08 148.14 99.51Q139.94 90.93 124.06 90.93H108.77Z"/>
+</svg>
