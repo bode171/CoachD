@@ -131,3 +131,5 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 **Version 1.1.0:** Rückwärts als ineinandergreifende C-Cuts; Sicherung aller Daten in eine `.coachd`-Datei (Ordner frei wählbar) und Wiederherstellen
 
 **Version 1.1.1:** Behoben: Drills mit einer sehr kurzen Backwards-Linie ließen sich nicht mehr öffnen.
+
+**Version 1.1.2:** Behoben: Drills mit ungesicherten Änderungen (Entwurf) ließen sich nicht mehr öffnen.

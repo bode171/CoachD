@@ -217,7 +217,8 @@ export async function mountEditor(root, drillId) {
   const session = createDocSession({
     kind: 'drill',
     id: drill.id,
-    label: () => state.drill.name || 'Ohne Namen',
+    // „drill“ statt „state.drill“: label wird schon beim Entwurf-Dialog gebraucht, bevor state existiert
+    label: () => drill.name || 'Ohne Namen',
     getData: () => structuredClone(state.drill),
     save: () => save(),
     onStatus: (dirty) => {
