@@ -129,3 +129,5 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 11. ✅ Installer (Windows) + Veröffentlichung: GitHub-Repo `bode171/CoachD`, iPad über GitHub Pages, Windows-Build per Actions (Release bei Tag `v…`), Sperrliste online
 
 **Version 1.1.0:** Rückwärts als ineinandergreifende C-Cuts; Sicherung aller Daten in eine `.coachd`-Datei (Ordner frei wählbar) und Wiederherstellen
+
+**Version 1.1.1:** Behoben: Drills mit einer sehr kurzen Backwards-Linie ließen sich nicht mehr öffnen.

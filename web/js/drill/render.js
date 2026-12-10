@@ -170,6 +170,8 @@ function cCuts(body, s) {
   const ns = normals(rs);
   const ds = cumulative(rs);
   const total = ds[ds.length - 1];
+  // Winzige Linie (z. B. nur angetippt): nichts zum Biegen – einfach gerade zeichnen
+  if (rs.length < 2 || !(total > 0.05 * s)) return pathD(body);
   const at = (d) => {
     let i = 1;
     while (i < ds.length - 1 && ds[i] < d) i++;
@@ -351,7 +353,11 @@ export const isStroke = (obj) => obj.type === 'line' || obj.type === 'ink';
 export function objectsMarkup(objects, ctx) {
   const lines = objects.filter(isStroke);
   const others = objects.filter((o) => !isStroke(o));
-  return [...lines, ...others].map((o) => objectMarkup(o, ctx)).join('');
+  // Ein fehlerhaftes Element darf nie den ganzen Drill blockieren
+  const safe = (o) => {
+    try { return objectMarkup(o, ctx); } catch (err) { console.error(err); return ''; }
+  };
+  return [...lines, ...others].map(safe).join('');
 }
 
 /** Auswahl-Rahmen und Anfasser (Punkte einer Linie, Dreh-Griff). */
