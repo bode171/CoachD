@@ -59,6 +59,8 @@ function collection(storeName) {
     remove: async (id) => { guard(); return run(storeName, 'readwrite', (s) => s.delete(id)); },
     /** Mehrere Einträge in einem Rutsch speichern. */
     putAll: async (items) => { guard(); return run(storeName, 'readwrite', (s) => { items.forEach((item) => s.put(item)); }); },
+    /** Alles löschen (nur fürs Wiederherstellen einer Sicherung). */
+    clear: async () => { guard(); return run(storeName, 'readwrite', (s) => s.clear()); },
   };
 }
 

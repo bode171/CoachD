@@ -7,7 +7,8 @@ Start: CoachD-Keygen.bat (Fenster) oder auf der Kommandozeile:
   python coachd_keygen.py --revoke ID | --unrevoke ID  ID sperren / entsperren (schreibt die Sperrliste)
   python coachd_keygen.py --write-list                 Sperrliste neu schreiben
 
-Der geheime Schlüssel liegt in %APPDATA%\\CoachD-Keygen – NIE im Projektordner oder auf GitHub.
+Der geheime Schlüssel liegt in %USERPROFILE%\\CoachD-Keygen – NIE im Projektordner oder auf GitHub.
+(Nicht unter %APPDATA%: Store-Apps bekommen dort einen eigenen, umgeleiteten Ordner.)
 Sicherung: Knopf „Schlüssel sichern …“ (z. B. auf einen USB-Stick).
 """
 
@@ -25,7 +26,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lizenz  # noqa: E402
 
-DATA_DIR = Path(os.environ.get('APPDATA', Path.home())) / 'CoachD-Keygen'
+DATA_DIR = Path.home() / 'CoachD-Keygen'
+LEGACY_DIR = Path(os.environ.get('APPDATA', Path.home())) / 'CoachD-Keygen'  # frühere Ablage
 KEY_FILE = DATA_DIR / 'geheimer-schluessel.coachd-key'
 DB_FILE = DATA_DIR / 'lizenzen.json'
 APP_LICENSE_JS = Path(__file__).resolve().parent.parent / 'web' / 'js' / 'license.js'
@@ -35,7 +37,19 @@ SPERRLISTE = Path(__file__).resolve().parent.parent / 'web' / 'sperrliste.json'
 
 # ── Daten ────────────────────────────────────────────────────────────────
 
+def migrate_legacy() -> None:
+    """Schlüssel und Tabelle aus der früheren Ablage (%APPDATA%) übernehmen."""
+    if KEY_FILE.exists() or not (LEGACY_DIR / KEY_FILE.name).exists():
+        return
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    for name in (KEY_FILE.name, DB_FILE.name):
+        src = LEGACY_DIR / name
+        if src.exists():
+            (DATA_DIR / name).write_bytes(src.read_bytes())
+
+
 def load_secret() -> bytes | None:
+    migrate_legacy()
     if not KEY_FILE.exists():
         return None
     for line in KEY_FILE.read_text(encoding='utf-8').splitlines():
@@ -99,13 +113,12 @@ def revoked_ids(rows: list[dict]) -> list[str]:
     return sorted({lizenz.clean(r['id']) for r in rows if r.get('revoked')})
 
 
-def write_revocations(secret: bytes, rows: list[dict]) -> Path | None:
-    """Signierte Sperrliste schreiben (nur wenn der Keygen im Projektordner liegt)."""
-    if not SPERRLISTE.parent.is_dir():
-        return None
+def write_revocations(secret: bytes, rows: list[dict]) -> Path:
+    """Signierte Sperrliste schreiben: ins Projekt (web/), sonst neben den Schlüssel."""
+    target = SPERRLISTE if SPERRLISTE.parent.is_dir() else DATA_DIR / 'sperrliste.json'
     data = lizenz.revocation_list(secret, revoked_ids(rows))
-    SPERRLISTE.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
-    return SPERRLISTE
+    target.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
+    return target
 
 
 def set_revoked(rows: list[dict], id_text: str, revoked: bool) -> int:
@@ -169,7 +182,7 @@ def cli(argv: list[str]) -> int:
         print(f'{n} Lizenz(en) {"gesperrt" if a.revoke else "entsperrt"}.')
     if a.write_list and secret:
         path = write_revocations(secret, load_db())
-        print(f'Sperrliste: {path}' if path else 'Projektordner nicht gefunden – keine Sperrliste geschrieben.')
+        print(f'Sperrliste: {path}')
     return 0
 
 
@@ -187,8 +200,9 @@ def gui() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName('CoachD-Keygen')
     app.setFont(QFont('Segoe UI', 10))
-    icon_file = Path(__file__).resolve().parent.parent / 'web' / 'assets' / 'icons' / 'icon-192.png'
-    if icon_file.exists():
+    here = Path(__file__).resolve().parent
+    icon_file = next((p for p in (here.parent / 'web' / 'assets' / 'icons' / 'icon-192.png', here / 'icon-192.png') if p.is_file()), None)
+    if icon_file:
         app.setWindowIcon(QIcon(str(icon_file)))
 
     secret = load_secret()
@@ -397,7 +411,7 @@ def gui() -> int:
         path = write_revocations(secret, rows)
         fill_table()
         msg = f'{name_txt} {"gesperrt" if revoke else "entsperrt"}.'
-        msg += ' Sperrliste aktualisiert – sie wirkt, sobald sie veröffentlicht ist.' if path else ' (Sperrliste nicht geschrieben: Projektordner fehlt.)'
+        msg += f' Sperrliste gespeichert ({path}) – sie wirkt, sobald sie auf GitHub veröffentlicht ist.'
         win.statusBar().showMessage(msg, 10000)
 
     revoke_btn.clicked.connect(lambda: toggle_revoked(True))

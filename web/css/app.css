@@ -369,6 +369,8 @@ h1, h2, h3, p { margin: 0; }
 .rows dd { margin: 0; }
 .license-status.is-locked { color: var(--danger); font-weight: 600; }
 .card__note { margin-top: 16px; font-size: 13px; color: var(--text-2); }
+.card__text { margin: -4px 0 16px; font-size: 14px; color: var(--text-2); max-width: 620px; }
+.card__buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
 /* Lizenz-Dialog */
 .license-id { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }

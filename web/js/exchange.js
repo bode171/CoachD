@@ -14,6 +14,7 @@ import { importCoachThemPdf } from './coachthem-import.js';
 import { isPdfFile } from './coachthem.js';
 import { PdfError } from './pdf/reader.js';
 import { requireEdit } from './license.js';
+import { BACKUP_EXTENSION, isBackupFile, restoreBackup } from './backup.js';
 
 const MAGIC = 'COACHD';
 const FORMAT = 1;
@@ -76,7 +77,7 @@ export async function decodeFile(bytes) {
     data = await pipe(data, new DecompressionStream('gzip'));
   }
   const payload = JSON.parse(new TextDecoder().decode(data));
-  if (payload?.format !== 'coachd' || !['drill', 'plan'].includes(payload.kind)) throw new ExchangeError('Die Datei enthält keinen Drill und keinen Plan.');
+  if (payload?.format !== 'coachd' || !['drill', 'plan', 'backup'].includes(payload.kind)) throw new ExchangeError('Die Datei enthält keinen Drill und keinen Plan.');
   return payload;
 }
 
@@ -289,7 +290,7 @@ async function importImage(file) {
   return { kind: 'drill', id: drill.id, name: drill.name, drills: 1, image: true };
 }
 
-export const isImportable = (file) => isExchangeFile(file.name) || isImageFile(file) || isPdfFile(file);
+export const isImportable = (file) => isExchangeFile(file.name) || isBackupFile(file.name) || isImageFile(file) || isPdfFile(file);
 
 /** Dateien (aus Auswahl, Ablegen oder Doppelklick) importieren und das Ergebnis öffnen. */
 export async function importFiles(files) {
@@ -309,6 +310,11 @@ export async function importFiles(files) {
       }
       const bytes = file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
       const payload = await decodeFile(bytes);
+      if (payload.kind === 'backup') {
+        // Sicherung: eigene Rückfrage, danach zur Bibliothek
+        if (await restoreBackup(payload)) location.hash = '#/drills';
+        return;
+      }
       const result = await importPayload(payload);
       if (!result) { toast('Import abgebrochen'); return; }
       results.push(result);
@@ -339,7 +345,7 @@ export function pickAndImport() {
   input.type = 'file';
   input.multiple = true;
   // iPadOS kennt .drill/.plan nicht und würde sie sonst ausgrauen
-  if (!isIos()) input.accept = [...EXTENSIONS.map((e) => `.${e}`), '.pdf', 'application/pdf', 'image/*'].join(',');
+  if (!isIos()) input.accept = [...EXTENSIONS.map((e) => `.${e}`), `.${BACKUP_EXTENSION}`, '.pdf', 'application/pdf', 'image/*'].join(',');
   input.style.display = 'none';
   input.addEventListener('change', () => {
     const files = [...input.files];

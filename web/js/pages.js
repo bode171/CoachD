@@ -13,6 +13,7 @@ import * as store from './store.js';
 import { upgradeDrill } from './drill/model.js';
 import { openPdfExport } from './pdf/export.js';
 import { drillDoc, planDoc } from './pdf/layout.js';
+import { createBackup, lastBackupText, pickBackup } from './backup.js';
 import { canEdit, formatId, licenseState, openLicenseDialog, statusText } from './license.js';
 
 export const NAV_MAIN = [
@@ -75,19 +76,30 @@ function licenseCard() {
     + '</div>';
 }
 
+function backupCard() {
+  return `<div class="card"><div class="card__head"><h2 class="card__title">Sicherung</h2>`
+    + `<div class="card__buttons"><button type="button" class="btn btn--secondary" data-backup="restore">Wiederherstellen …</button>`
+    + `<button type="button" class="btn btn--primary" data-backup="create">Sicherung erstellen …</button></div></div>`
+    + `<p class="card__text">Speichert alle Drills, Plans, Tags und Teams in einer Datei – in einem Ordner deiner Wahl, `
+    + `z. B. auf einem USB-Stick, in OneDrive oder auf dem iPad unter „In Dateien sichern“. `
+    + `Mit der Datei holst du alles zurück, auch auf einem anderen Gerät.</p>`
+    + `<dl class="rows"><dt>Letzte Sicherung</dt><dd data-slot="last-backup">…</dd></dl></div>`;
+}
+
 const THEMES = [['light', 'Hell'], ['dark', 'Dunkel'], ['system', 'Wie das System']];
 
 const settings = {
   title: 'Einstellungen',
   render: () => page({
     title: 'Einstellungen',
-    subtitle: 'Darstellung, Lizenz und Programminfo',
+    subtitle: 'Darstellung, Sicherung, Lizenz und Programminfo',
     body: `<div class="card"><div class="card__head"><h2 class="card__title">Darstellung</h2></div>`
         + `<div class="setting-row"><div><div class="setting-row__label">Erscheinungsbild</div>`
         + `<div class="setting-row__hint">„Wie das System“ folgt der Einstellung von Windows bzw. iPadOS. Die Eisfläche bleibt immer hell.</div></div>`
         + `<div class="segmented" role="radiogroup" aria-label="Erscheinungsbild">`
         + THEMES.map(([value, label]) => `<button type="button" role="radio" data-theme-choice="${value}">${esc(label)}</button>`).join('')
         + `</div></div></div>`
+        + backupCard()
         + licenseCard()
         + `<div class="card"><div class="card__head"><h2 class="card__title">Gerät</h2></div>`
         + `<dl class="rows"><dt>Plattform</dt><dd>${esc(platformLabel())}</dd>`
@@ -111,6 +123,11 @@ const settings = {
     }
     mark();
     root.querySelector('[data-license="enter"]').addEventListener('click', () => openLicenseDialog());
+    const backupSlot = root.querySelector('[data-slot="last-backup"]');
+    const showLastBackup = async () => { backupSlot.textContent = await lastBackupText(); };
+    root.querySelector('[data-backup="create"]').addEventListener('click', async () => { if (await createBackup()) showLastBackup(); });
+    root.querySelector('[data-backup="restore"]').addEventListener('click', () => pickBackup());
+    showLastBackup();
     const slot = root.querySelector('[data-slot="storage"]');
     slot.textContent = await storageStatus();
   },

@@ -46,6 +46,7 @@ web/                     der gesamte App-Code (Windows + iPad)
   js/doc-session.js      Sichern / Sichern als …, Nachfrage beim Verlassen, Notfall-Entwurf
   js/drill/background.js Hintergrundbilder (Drill-Bild aus CoachThem), aufrecht eingepasst
   js/exchange.js         .drill/.plan-Dateien: verschlüsselt (AES-GCM), Teilen, Import mit Abgleich
+  js/backup.js           Sicherung (.coachd) aller Drills, Plans, Tags, Teams; Wiederherstellen (ergänzen/ersetzen)
   js/pdf/writer.js       eigener PDF-Schreiber (Vektor, Helvetica, JPEG-Logo)
   js/pdf/svg-to-pdf.js   SVG-Seiten → PDF-Zeichenbefehle
   js/pdf/layout.js       A4-Seiten: Kopfzeile, 1/2/3 Drills pro Seite, Hoch/Quer automatisch
@@ -93,6 +94,20 @@ veröffentlicht; CoachD holt sie, sobald Internet da ist, und schaltet gesperrte
 Windows holt sie über `REVOCATION_URL` in `web/js/license.js`
 (<https://bode171.github.io/CoachD/sperrliste.json>).
 
+## Daten und Updates
+
+Drills und Plans liegen in der App-Datenbank, getrennt vom Programm:
+
+- **Windows:** `%LOCALAPPDATA%\app.coachd.desktop\EBWebView`. Ein Update (neuer Installer drüber)
+  ersetzt nur das Programm in `%LOCALAPPDATA%\CoachD`; die Daten bleiben. Weg sind sie nur, wenn man
+  beim Deinstallieren ausdrücklich „App-Daten löschen“ ankreuzt. Den `identifier` in
+  `tauri.conf.json` nie ändern, sonst findet die App ihre Daten nicht mehr.
+- **iPad:** Updates kommen über den Service Worker und lassen die Daten in Ruhe. Weg sind sie nur,
+  wenn man CoachD vom Home-Bildschirm löscht.
+- **Sicherung:** Einstellungen → Sicherung → „Sicherung erstellen …“ speichert alles in eine
+  `.coachd`-Datei an einem Ort deiner Wahl (Windows: Speichern-Dialog; iPad: „In Dateien sichern“).
+  „Wiederherstellen …“ ergänzt (Neueres gewinnt) oder ersetzt alles.
+
 ## Neue Version
 
 Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw.js`,
@@ -111,4 +126,6 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 8. ✅ Austausch-Dateien .drill/.plan (verschlüsselt, Plan nimmt Drills und Tags mit, „Ersetzen“ / „Als Kopie behalten“), Teilen-Menü am iPad, Doppelklick unter Windows (noch ungetestet, braucht den ersten Windows-Build)
 9. ✅ CoachThem-Import: Drill-Bild als Hintergrund; Plan-PDF (Name, Datum, Beginn, Dauer, Drills mit Minuten, Beschreibung, Key Points → Coaching Points, Zeichnung als Bild) mit Vorschau zum Korrigieren und „Vorhandenen Drill verwenden“
 10. ✅ Lizenz-System (Rechner-/Installations-ID, Ed25519-Code, Ablauf + Erinnerung 30 Tage vorher, Schutz gegen Zurückstellen der Uhr, Nur-Lesen-Modus) + Keygen (Windows, `keygen/`)
-11. ◐ Installer (Windows) + Veröffentlichung über GitHub Pages – lokal fertig: Sperrliste, Release-Schritt im Windows-Workflow (bei Tag `v…`). Offen: GitHub einrichten (gemeinsam, nach 1.0-Freigabe), erster Windows-Build, `REVOCATION_URL` eintragen
+11. ✅ Installer (Windows) + Veröffentlichung: GitHub-Repo `bode171/CoachD`, iPad über GitHub Pages, Windows-Build per Actions (Release bei Tag `v…`), Sperrliste online
+
+**Version 1.1.0:** Rückwärts als ineinandergreifende C-Cuts; Sicherung aller Daten in eine `.coachd`-Datei (Ordner frei wählbar) und Wiederherstellen

@@ -3,7 +3,7 @@
 
 import { esc } from '../ui.js';
 import {
-  endDirection, f, normals, offset, pathD, polylineLength, resample, sampleCurve, trimEnd, wave,
+  cumulative, endDirection, f, normals, offset, pathD, polylineLength, resample, sampleCurve, trimEnd, wave,
 } from './geometry.js';
 import {
   GOALIE_POSITIONS, LINE_STYLES, OBJECTS, PLAYERS, SHOT_MARKERS, SHOT_TARGETS,
@@ -157,6 +157,58 @@ function startDirection(poly, len) {
   return [-dx, -dy];
 }
 
+/**
+ * Rückwärtslaufen als C-Cuts: Bögen abwechselnd links und rechts, die ineinandergreifen –
+ * jeder neue Bogen beginnt in der Mitte des vorherigen. Bögen derselben Seite lassen eine
+ * kleine Lücke. Der Rest bis zur Pfeilspitze ist ein kurzer gerader Strich.
+ */
+function cCuts(body, s) {
+  const chord = 1.6 * s;
+  const gap = 0.22 * s; // Lücke zwischen zwei Bögen derselben Seite
+  const bulge = 0.78 * s;
+  const rs = resample(body, 0.05 * s);
+  const ns = normals(rs);
+  const ds = cumulative(rs);
+  const total = ds[ds.length - 1];
+  const at = (d) => {
+    let i = 1;
+    while (i < ds.length - 1 && ds[i] < d) i++;
+    const t = ds[i] > ds[i - 1] ? (d - ds[i - 1]) / (ds[i] - ds[i - 1]) : 0;
+    const lerp = (a, b) => a + (b - a) * Math.max(0, Math.min(1, t));
+    const nx = lerp(ns[i - 1][0], ns[i][0]);
+    const ny = lerp(ns[i - 1][1], ns[i][1]);
+    const nl = Math.hypot(nx, ny) || 1;
+    return { p: [lerp(rs[i - 1][0], rs[i][0]), lerp(rs[i - 1][1], rs[i][1])], n: [nx / nl, ny / nl] };
+  };
+  // Mindestens ein Bogen; bei kurzen Linien wird er kleiner
+  const room = total - 0.35 * s;
+  let c = chord;
+  let step = (chord + gap) / 2;
+  let count = Math.floor((room - chord) / step) + 1;
+  if (count < 1 || room < chord) { count = 1; c = Math.min(chord, total * 0.8); step = 0; }
+  let d = '';
+  const steps = 12;
+  for (let k = 0; k < count; k++) {
+    const d0 = k * step;
+    const side = k % 2 ? -1 : 1;
+    const arc = [];
+    for (let j = 0; j <= steps; j++) {
+      const u = j / steps;
+      const { p, n } = at(d0 + c * u);
+      // Wurzel aus dem Sinus: fast senkrechte Enden – sieht aus wie ein „C“, nicht wie eine Welle
+      const a = side * bulge * Math.sqrt(Math.sin(Math.PI * u));
+      arc.push([p[0] + n[0] * a, p[1] + n[1] * a]);
+    }
+    d += pathD(arc);
+  }
+  const tailStart = (count - 1) * step + c + gap * 0.5;
+  if (total - tailStart > 0.05 * s) {
+    const tail = rs.filter((_, i) => ds[i] > tailStart);
+    d += pathD([at(tailStart).p, ...tail]);
+  }
+  return d;
+}
+
 /** Linie in der gewählten Art (Skating, Pass, Shot …) mit Pfeilspitze. */
 export function lineMarkup(obj, ctx) {
   const { s } = ctx;
@@ -185,7 +237,8 @@ export function lineMarkup(obj, ctx) {
       out += stroke(pathD(wave(body, 0.26 * s, 1.0 * s, 'sine')), w * 0.9);
       break;
     case 'backward':
-      out += stroke(pathD(wave(body, 0.3 * s, 0.8 * s, 'zigzag')), w * 0.9);
+      // Rückwärts: einzelne C-Cuts, abwechselnd links und rechts, zum Schluss ein kurzer Strich
+      out += stroke(cCuts(body, s), w * 0.9);
       break;
     case 'shot': {
       const rs = resample(body, 0.1);
