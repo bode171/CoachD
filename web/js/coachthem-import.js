@@ -50,8 +50,24 @@ function previewBody(plan, drills, existing) {
     + '<p class="dialog__note">Zeichnungen kommen als Bild in den Drill. Du kannst darauf weiterzeichnen.</p>';
 }
 
+/** Neuer Drill aus einem gelesenen CoachThem-Drill (Zeichnung als Hintergrundbild). */
+function drillFrom(d, name, minutes) {
+  const drill = newDrill();
+  drill.name = name;
+  drill.description = d.description;
+  drill.coachingPoints = d.coachingPoints;
+  if (Number.isFinite(minutes) && minutes > 0) drill.duration = minutes;
+  if (d.image) {
+    const step = drill.steps[0];
+    step.surface = 'blank';
+    step.orientation = d.image.w >= d.image.h ? 'landscape' : 'portrait';
+    attachBackground(drill, step, d.image);
+  }
+  return drill;
+}
+
 /**
- * PDF-Datei übernehmen. Liefert { kind: 'plan', id, name, drills } oder null (abgebrochen).
+ * PDF-Datei übernehmen. Liefert { kind: 'plan' | 'drill', id, name, drills } oder null (abgebrochen).
  * Fehler beim Lesen kommen als PdfError mit verständlicher Meldung.
  */
 export async function importCoachThemPdf(file) {
@@ -79,6 +95,14 @@ export async function importCoachThemPdf(file) {
     drills.push({ ...d, image, preview: image?.src ?? '' });
   }
 
+  // Einzelner Drill: direkt anlegen, im Editor kann man alles anpassen
+  if (plan.single) {
+    const d = drills[0];
+    const drill = drillFrom(d, d.name || 'CoachThem-Drill', d.minutes);
+    await store.drills.put(drill);
+    return { kind: 'drill', id: drill.id, name: drill.name, drills: 1 };
+  }
+
   const existing = new Map((await store.drills.all()).map((d) => [norm(d.name), d]));
   const result = await formDialog({
     title: 'CoachThem-Plan übernehmen',
@@ -99,17 +123,7 @@ export async function importCoachThemPdf(file) {
     let drill;
     if (same && v[`mode-${i}`] === 'existing') drill = same;
     else {
-      drill = newDrill();
-      drill.name = name;
-      drill.description = d.description;
-      drill.coachingPoints = d.coachingPoints;
-      if (Number.isFinite(minutes) && minutes > 0) drill.duration = minutes;
-      if (d.image) {
-        const step = drill.steps[0];
-        step.surface = 'blank';
-        step.orientation = d.image.w >= d.image.h ? 'landscape' : 'portrait';
-        attachBackground(drill, step, d.image);
-      }
+      drill = drillFrom(d, name, minutes);
       created.push(drill);
     }
     const item = newItem(drill);

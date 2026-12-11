@@ -9,6 +9,7 @@ import { openPdf, PdfError } from './pdf/reader.js';
 // Zeichen der Symbol-Schrift → Text
 const SYMBOLS = { ',': 'X', ')': 'C', D: 'D', F: 'F', e: 'O' };
 const KEY_POINTS = /^(key points|coaching points|wichtige punkte|schlüsselpunkte)$/i;
+const DESCRIPTION = /^(description|beschreibung)$/i;
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
   mär: 3, mai: 5, okt: 10, dez: 12 };
 
@@ -100,6 +101,12 @@ function parseBody(entries, columnRight) {
   let item = null;
   let prev = null;
   for (const { line, bullet } of entries) {
+    if (DESCRIPTION.test(line.text)) {
+      target = description;
+      item = null;
+      prev = null;
+      continue;
+    }
     if (KEY_POINTS.test(line.text)) {
       target = points;
       item = null;
@@ -132,11 +139,60 @@ function parseBody(entries, columnRight) {
   return { description: fmt(description, true), coachingPoints: fmt(points, false) };
 }
 
-/** CoachThem-PDF lesen. Bilder bleiben als Verweise ({ doc, ref }) zum späteren Umwandeln. */
+/**
+ * Einzelner CoachThem-Drill (PDF): groß der Titel, darunter die Zeichnung über die ganze Breite,
+ * dann „Description“ und „Key Points“ – ohne blauen Balken und ohne Plan-Kopf.
+ */
+function parseSingleDrill(doc, pages) {
+  const first = pages[0];
+  const images = first.images.filter((img) => img.w >= 60 && img.h >= 40).sort((a, b) => b.w * b.h - a.w * a.h);
+  const image = images[0] ?? null;
+  const firstLines = buildLines(first.texts);
+  const top = image?.y ?? first.height;
+  const title = firstLines.filter((l) => l.y < top).sort((a, b) => b.size - a.size)[0];
+  if (!title) return null;
+  const entries = [];
+  pages.forEach((page, pi) => {
+    const pageBullets = page.fills.filter(isBullet);
+    for (const l of buildLines(page.texts)) {
+      if (/^\d+\s*\/\s*\d+$/.test(l.text) && l.y > page.height * 0.85) continue; // Seitenzahl
+      if (pi === 0 && (l === title || l.y < (image ? image.y + image.h : title.y))) continue;
+      const bullet = pageBullets.find((b) => b.x < l.x && l.x - b.x < 25
+        && Math.abs(b.y + b.h / 2 - (l.y - l.size * 0.3)) < l.size * 0.6);
+      entries.push({ line: l, bullet });
+    }
+  });
+  // Ohne Zeichnung und ohne „Description“/„Key Points“ ist es kein CoachThem-Drill
+  if (!image && !entries.some((e) => DESCRIPTION.test(e.line.text) || KEY_POINTS.test(e.line.text))) return null;
+  const columnRight = Math.max(...entries.map((e) => e.line.right), 0);
+  return {
+    single: true,
+    title: title.text,
+    date: '',
+    startTime: '',
+    duration: null,
+    drills: [{
+      name: title.text,
+      minutes: null,
+      ...parseBody(entries, columnRight),
+      image: image ? { load: () => doc.image(image.ref), w: image.pixelWidth, h: image.pixelHeight } : null,
+    }],
+  };
+}
+
+/**
+ * CoachThem-PDF lesen: Plan (blaue Balken je Drill) oder einzelner Drill.
+ * Bilder bleiben als Verweise ({ doc, ref }) zum späteren Umwandeln.
+ */
 export async function parseCoachThemPdf(bytes) {
   const doc = await openPdf(bytes);
   const pages = [];
   for (let i = 0; i < doc.pages().length; i++) pages.push(await doc.readPage(i));
+  if (!pages.some((page) => page.fills.some((f) => isBar(f, page)))) {
+    const single = pages.length ? parseSingleDrill(doc, pages) : null;
+    if (single) return single;
+    throw new PdfError('In der PDF wurde kein CoachThem-Plan oder -Drill erkannt.');
+  }
 
   // Alle Inhalte in eine Folge bringen: pro Seite von oben nach unten
   const events = [];
@@ -185,7 +241,7 @@ export async function parseCoachThemPdf(bytes) {
     }
   }
   if (!drills.length || !header) {
-    throw new PdfError('In der PDF wurde kein CoachThem-Plan erkannt.');
+    throw new PdfError('In der PDF wurde kein CoachThem-Plan oder -Drill erkannt.');
   }
   const columnRight = Math.max(...drills.flatMap((d) => d.lines.map((e) => e.line.right)), 0);
   return {

@@ -52,7 +52,7 @@ web/                     der gesamte App-Code (Windows + iPad)
   js/pdf/layout.js       A4-Seiten: Kopfzeile, 1/2/3 Drills pro Seite, Hoch/Quer automatisch
   js/pdf/export.js       Export-Dialog mit Vorschau, Sichern und Teilen
   js/pdf/reader.js       eigener PDF-Leser (Objekte, Flate, Text mit Position, Bilder)
-  js/coachthem.js        CoachThem-Plan-PDF auswerten (Balken = Drill, Key Points, Symbole → X/O/C/D/F)
+  js/coachthem.js        CoachThem-PDF auswerten: Plan (Balken = Drill) oder einzelner Drill; Key Points, Symbole → X/O/C/D/F
   js/coachthem-import.js Vorschau-Dialog und Anlegen von Plan und Drills
   js/license.js          Lizenz: ID, Code prüfen, Ablauf, Uhr-Schutz, Nur-Lesen-Modus
   js/ed25519.js          Ed25519-Prüfung (BigInt + WebCrypto SHA-512)
@@ -133,3 +133,5 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 **Version 1.1.1:** Behoben: Drills mit einer sehr kurzen Backwards-Linie ließen sich nicht mehr öffnen.
 
 **Version 1.1.2:** Behoben: Drills mit ungesicherten Änderungen (Entwurf) ließen sich nicht mehr öffnen.
+
+**Version 1.1.3:** CoachThem-Import liest jetzt auch einzelne Drill-PDFs (Name, Zeichnung, Description, Key Points) und legt daraus einen Drill an.
