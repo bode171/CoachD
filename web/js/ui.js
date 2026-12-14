@@ -137,6 +137,6 @@ export function formDialog({ title, body, confirmLabel = 'Sichern', cancelLabel 
     });
     document.addEventListener('keydown', onKey, true);
     document.body.append(backdrop);
-    (form.querySelector('input[type="text"], input:not([type]), select') ?? form.querySelector('[type="submit"]')).focus();
+    (form.querySelector('input[type="text"], input:not([type]), textarea, select') ?? form.querySelector('[type="submit"]')).focus();
   });
 }

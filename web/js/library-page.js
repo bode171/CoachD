@@ -1,12 +1,14 @@
 // Drill-Bibliothek: Suche, kombinierte Filter (Fläche, Teams, Tags, Altersklasse,
 // „nicht genutzt seit“), Sortierung, Karten mit Tags und Nutzung.
+// Mehrfachauswahl: viele Drills auf einmal Tags zuweisen oder entfernen.
 
 import { icon } from './icons.js';
 import * as store from './store.js';
 import * as tax from './taxonomy.js';
 import { shareDrill } from './exchange.js';
+import { requireEdit } from './license.js';
 import {
-  button, confirmDialog, emptyState, esc, page, searchField, toast,
+  button, confirmDialog, emptyState, esc, formDialog, page, searchField, toast,
 } from './ui.js';
 import {
   AGE_GROUPS, SURFACES, newStep, surfaceLabel, uid,
@@ -91,7 +93,7 @@ export const libraryPage = {
       chip(`data-lib="surface" data-value="${esc(k)}"`, k, filters.surface === k)).join('');
     const teamChips = teams.map((t) =>
       chip(`data-lib="team" data-value="${esc(t.id)}"`, t.name, filters.teams.has(t.id), t.color)).join('');
-    const tagBlocks = [...groups.map((g) => ({ group: g, list: tags.filter((t) => t.groupId === g.id) })),
+    const tagBlocks = () => [...groups.map((g) => ({ group: g, list: tags.filter((t) => t.groupId === g.id) })),
       { group: null, list: tags.filter((t) => !groups.some((g) => g.id === t.groupId)) }]
       .filter((b) => b.list.length)
       .map((b) => `<span class="tag-cluster">${b.group ? `<span class="tag-cluster__name">${esc(b.group.name)}</span>` : ''}`
@@ -105,19 +107,26 @@ export const libraryPage = {
     slot.innerHTML = '<div class="library">'
       + `<div class="toolbar library__toolbar">${searchField('Name, Beschreibung, Tags …')}`
       + select('sort', 'Sortieren', Object.entries(SORTS).map(([k, s]) => [k, s.label]), filters.sort)
+      + `<button type="button" class="btn btn--secondary btn--sm" data-lib="select-mode">${icon('check', 16)}<span>Auswählen</span></button>`
       + '</div><div class="filters">'
       + row('Fläche', `<div class="chips">${surfaceChips}</div>`)
       + (teams.length ? row('Teams', `<div class="chips">${teamChips}</div>`) : '')
-      + (tags.length ? row('Tags', tagBlocks, ' filter-row--tags') : '')
+      + `<div data-slot="tag-filters">${tags.length ? row('Tags', tagBlocks(), ' filter-row--tags') : ''}</div>`
       + row('Weitere', select('age', 'Altersklasse', [['', 'alle'], ...AGE_GROUPS.map((a) => [a, a])], filters.age)
         + select('unused', 'Nicht genutzt seit', UNUSED, filters.unusedWeeks)
         + '<button type="button" class="btn btn--ghost btn--sm" data-lib="reset">Filter zurücksetzen</button>')
-      + '</div><div class="library__count" data-slot="count"></div><div data-slot="drill-grid"></div></div>';
+      + '</div><div class="library__count" data-slot="count"></div><div data-slot="drill-grid"></div>'
+      + '<div class="select-bar" data-slot="select-bar" hidden></div></div>';
 
     const grid = slot.querySelector('[data-slot="drill-grid"]');
     const countEl = slot.querySelector('[data-slot="count"]');
     const search = slot.querySelector('input[type="search"]');
+    const selectBar = slot.querySelector('[data-slot="select-bar"]');
     search.value = filters.q;
+
+    // Mehrfachauswahl
+    let selecting = false;
+    const picked = new Set();
 
     // ── Karten ──
     function card(drill, index) {
@@ -138,13 +147,18 @@ export const libraryPage = {
         ? `<span class="drill-card__teams">${dTeams.map((t) => `<span class="team-dot" style="background:${esc(t.color)}"></span>${esc(t.name)}`).join(', ')}</span>`
         : '';
       const used = u ? `${u.count}× genutzt${u.last ? ` · zuletzt ${shortDate(u.last)}` : ''}` : 'noch in keinem Plan';
-      return `<div class="drill-card-wrap"><a class="drill-card" href="#/drill/${encodeURIComponent(drill.id)}">`
-        + `<div class="drill-card__thumb">${first ? stepSvg(first, `card${index}`, drill.images) : ''}</div>`
+      const isPicked = picked.has(drill.id);
+      const check = selecting
+        ? `<span class="pick-mark${isPicked ? ' is-on' : ''}" aria-hidden="true">${isPicked ? icon('check', 16) : ''}</span>` : '';
+      return `<div class="drill-card-wrap${isPicked ? ' is-picked' : ''}"><a class="drill-card" href="#/drill/${encodeURIComponent(drill.id)}" `
+        + `data-lib="open" data-id="${esc(drill.id)}"${selecting ? ` role="checkbox" aria-checked="${isPicked}"` : ''}>`
+        + `<div class="drill-card__thumb">${first ? stepSvg(first, `card${index}`, drill.images) : ''}${check}</div>`
         + `<div class="drill-card__body"><div class="drill-card__name">${esc(drill.name || 'Ohne Namen')}</div>`
         + `<div class="drill-card__meta">${esc(meta)}</div>`
         + (pills ? `<div class="drill-card__tags">${pills}</div>` : '')
         + `<div class="drill-card__foot">${teamLine}<span class="drill-card__usage">${esc(used)}</span></div></div></a>`
-        + `<button type="button" class="drill-card__menu" data-lib="menu" data-id="${esc(drill.id)}" title="Mehr" aria-label="Mehr zu ${esc(drill.name || 'Drill')}" aria-haspopup="menu">${icon('more', 18)}</button></div>`;
+        + (selecting ? '' : `<button type="button" class="drill-card__menu" data-lib="menu" data-id="${esc(drill.id)}" title="Mehr" aria-label="Mehr zu ${esc(drill.name || 'Drill')}" aria-haspopup="menu">${icon('more', 18)}</button>`)
+        + '</div>';
     }
 
     function matches(d) {
@@ -186,6 +200,77 @@ export const libraryPage = {
       grid.innerHTML = list.length
         ? `<div class="drill-grid">${list.map(card).join('')}</div>`
         : '<p class="list-empty">Keine passenden Drills. Probier weniger Filter.</p>';
+      renderSelectBar(list);
+    }
+
+    function renderSelectBar(list = sorted(all.filter(matches))) {
+      const btn = slot.querySelector('[data-lib="select-mode"]');
+      btn.setAttribute('aria-pressed', String(selecting));
+      btn.querySelector('span').textContent = selecting ? 'Fertig' : 'Auswählen';
+      selectBar.hidden = !selecting;
+      if (!selecting) return;
+      const allVisible = list.length > 0 && list.every((d) => picked.has(d.id));
+      selectBar.innerHTML = `<span class="select-bar__count">${picked.size ? `${picked.size} ausgewählt` : 'Drills antippen zum Auswählen'}</span>`
+        + `<button type="button" class="btn btn--ghost btn--sm" data-lib="pick-all">${allVisible ? 'Keine' : `Alle ${list.length}`}</button>`
+        + `<button type="button" class="btn btn--primary btn--sm" data-lib="bulk-tags"${picked.size ? '' : ' disabled'}>${icon('tag', 16)}<span>Tags zuweisen …</span></button>`;
+    }
+
+    function setSelecting(on) {
+      selecting = on;
+      picked.clear();
+      closeMenu();
+      update();
+    }
+
+    /** Ausgewählten Drills Tags hinzufügen oder entfernen (neue Tags lassen sich direkt anlegen). */
+    async function bulkTags() {
+      if (!picked.size || !requireEdit()) return;
+      const chosen = all.filter((d) => picked.has(d.id));
+      const count = (id) => chosen.filter((d) => d.tags?.includes(id)).length;
+      const option = (t) => `<label class="check-row bulk-tag"><input type="checkbox" name="tag-${esc(t.id)}" value="1">`
+        + `<span class="tag-pill" style="--tag:${esc(tax.tagColor(t, groups))}">${esc(t.name)}</span>`
+        + `<span class="bulk-tag__count">${count(t.id) ? `bei ${count(t.id)} von ${chosen.length}` : ''}</span></label>`;
+      const blocks = [...groups.map((g) => ({ name: g.name, list: tags.filter((t) => t.groupId === g.id) })),
+        { name: groups.length ? 'Ohne Gruppe' : '', list: tags.filter((t) => !groups.some((g) => g.id === t.groupId)) }]
+        .filter((b) => b.list.length)
+        .map((b) => `<div class="bulk-tags__group">${b.name ? `<div class="field__label">${esc(b.name)}</div>` : ''}${b.list.map(option).join('')}</div>`)
+        .join('');
+      const result = await formDialog({
+        title: `Tags für ${chosen.length} ${chosen.length === 1 ? 'Drill' : 'Drills'}`,
+        body: `<div class="bulk-tags__mode" role="radiogroup" aria-label="Aktion">`
+          + `<label class="check-row"><input type="radio" name="mode" value="add" checked><span>Hinzufügen</span></label>`
+          + `<label class="check-row"><input type="radio" name="mode" value="remove"><span>Entfernen</span></label></div>`
+          + `<div class="bulk-tags">${blocks || '<p class="field__hint">Noch keine Tags vorhanden.</p>'}</div>`
+          + `<label class="field"><span class="field__label">Neuer Tag (wird angelegt und hinzugefügt)</span>`
+          + `<input class="input" type="text" name="newTag" placeholder="z. B. 2gg1" autocomplete="off"></label>`,
+        confirmLabel: 'Übernehmen',
+      });
+      if (!result) return;
+      const v = result.values;
+      const ids = tags.filter((t) => v[`tag-${t.id}`] === '1').map((t) => t.id);
+      const remove = v.mode === 'remove';
+      const newName = String(v.newTag ?? '').trim();
+      if (newName && !remove) {
+        const tag = await tax.createTag(newName);
+        if (!tagById.has(tag.id)) { tags.push(tag); tagById.set(tag.id, tag); }
+        ids.push(tag.id);
+      }
+      if (!ids.length) { toast('Keine Tags gewählt'); return; }
+      const now = new Date().toISOString();
+      const changed = [];
+      for (const d of chosen) {
+        const before = d.tags ?? [];
+        const after = remove ? before.filter((id) => !ids.includes(id)) : [...new Set([...before, ...ids])];
+        if (after.length === before.length && after.every((id, i) => id === before[i])) continue;
+        d.tags = after;
+        d.updatedAt = now;
+        changed.push(d);
+      }
+      if (changed.length) await store.drills.putAll(changed);
+      toast(`${changed.length} ${changed.length === 1 ? 'Drill' : 'Drills'} geändert`);
+      // neuer Tag soll auch in den Filtern erscheinen
+      if (newName) slot.querySelector('[data-slot="tag-filters"]').innerHTML = row('Tags', tagBlocks(), ' filter-row--tags');
+      update();
     }
 
     // ── Kartenmenü ──
@@ -245,6 +330,19 @@ export const libraryPage = {
       if (!el) return;
       const { value, id } = el.dataset;
       switch (el.dataset.lib) {
+        case 'open':
+          if (!selecting) return; // normal: Drill öffnen
+          event.preventDefault();
+          if (picked.has(id)) picked.delete(id); else picked.add(id);
+          break;
+        case 'select-mode': setSelecting(!selecting); return;
+        case 'pick-all': {
+          const list = sorted(all.filter(matches));
+          if (list.every((d) => picked.has(d.id))) picked.clear();
+          else for (const d of list) picked.add(d.id);
+          break;
+        }
+        case 'bulk-tags': bulkTags(); return;
         case 'surface':
           filters.surface = value;
           for (const c of slot.querySelectorAll('[data-lib="surface"]')) c.setAttribute('aria-pressed', String(c === el));
@@ -291,7 +389,10 @@ export const libraryPage = {
     }
 
     const onOutside = (event) => { if (menu && !event.target.closest('.popover-menu, [data-lib="menu"]')) closeMenu(); };
-    const onKey = (event) => { if (event.key === 'Escape') closeMenu(); };
+    const onKey = (event) => {
+      if (event.key !== 'Escape' || document.querySelector('.dialog-backdrop')) return;
+      if (menu) closeMenu(); else if (selecting) setSelecting(false);
+    };
     slot.addEventListener('click', onClick);
     slot.addEventListener('change', onChange);
     search.addEventListener('input', () => { filters.q = search.value; update(); });

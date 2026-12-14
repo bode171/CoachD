@@ -13,7 +13,7 @@ import { attachBackground, backgroundMarkup, loadImageFile, pruneImages } from '
 import { dist, f, polylineLength, simplify } from './geometry.js';
 import {
   AGE_GROUPS, GOALIE_FOCUS, GOALIE_POSITIONS, LINE_COLORS, LINE_STYLES, OBJECTS, PLAYERS, SHOT_MARKERS, SHOT_TARGETS,
-  SURFACES, countShots, isGoalieSurface, newObject, newStep, surfaceLabel, uid, upgradeDrill,
+  SURFACES, TEXT_SIZES, countShots, isGoalieSurface, newObject, newStep, surfaceLabel, uid, upgradeDrill,
 } from './model.js';
 import {
   ROTATABLE, handleOffset, isStroke, lineMarkup, objectLabel, objectMarkup, objectsMarkup, selectionMarkup,
@@ -37,10 +37,11 @@ const HINTS = {
   marker: 'Marker für Rebound, Screen oder Tip setzen.',
   target: 'Schussziel setzen – am besten in der Tor-Frontansicht.',
   line: 'Linie mit Maus, Finger oder Pencil ziehen. Fast gerade Striche werden gerade.',
+  text: 'Auf die Eisfläche tippen, um ein Textfeld zu setzen. Doppelt antippen zum Bearbeiten.',
 };
 
 // Werkzeug-Arten, die beim Antippen ein Objekt setzen
-const PLACE_TOOLS = new Set(['player', 'object', 'goalie', 'shooter', 'marker', 'target']);
+const PLACE_TOOLS = new Set(['player', 'object', 'goalie', 'shooter', 'marker', 'target', 'text']);
 
 export function editorSkeleton() {
   return '<div class="editor-host" data-editor><p class="editor-loading">Drill wird geladen …</p></div>';
@@ -78,6 +79,7 @@ function toolsHtml() {
 
   return `<button type="button" class="tool tool--row tool--select" data-tool="select">${icon('cursor', 20)}<span>Auswahl</span></button>`
     + `<button type="button" class="tool tool--row tool--select" data-tool="ink" title="Freihand (P)">${icon('pencil', 20)}<span>Freihand</span></button>`
+    + `<button type="button" class="tool tool--row tool--select" data-tool="text" title="Textfeld (T)">${icon('text', 20)}<span>Text</span></button>`
     + `<div class="segmented segmented--block" role="group" aria-label="Werkzeuge">`
     + `<button type="button" data-ed="palette" data-value="team">Team</button>`
     + `<button type="button" data-ed="palette" data-value="goalie">Goalie</button></div>`
@@ -490,6 +492,17 @@ export async function mountEditor(root, drillId) {
       html += field('Linienart', `<select class="input" data-prop="style">${styles}</select>`)
             + `<div class="field"><span class="field__label">Farbe</span><div class="swatches">${swatches}</div></div>`;
     }
+    if (obj.type === 'text') {
+      const sizes = TEXT_SIZES.map((t) => `<button type="button" class="chip" data-ed="text-size" data-value="${t.id}" `
+        + `aria-pressed="${(obj.size ?? 3) === t.id}">${esc(t.label)}</button>`).join('');
+      const swatches = LINE_COLORS.map((c) =>
+        `<button type="button" class="swatch" style="background:${c.id}" data-ed="color" data-value="${c.id}" `
+        + `aria-pressed="${(obj.color || '#1D1D1F') === c.id}" title="${esc(c.label)}" aria-label="${esc(c.label)}"></button>`).join('');
+      html += field('Text', `<textarea class="input textarea" rows="3" data-prop="text">${esc(obj.text)}</textarea>`)
+            + `<div class="field"><span class="field__label">Größe</span><div class="chips chips--wrap">${sizes}</div></div>`
+            + `<label class="check-row"><input type="checkbox" data-prop="box"${obj.box ? ' checked' : ''}><span>Weißer Kasten</span></label>`
+            + `<div class="field"><span class="field__label">Farbe</span><div class="swatches">${swatches}</div></div>`;
+    }
     if (obj.type === 'ink') {
       const swatches = LINE_COLORS.map((c) =>
         `<button type="button" class="swatch" style="background:${c.id}" data-ed="color" data-value="${c.id}" `
@@ -669,6 +682,38 @@ export async function mountEditor(root, drillId) {
     });
   }
 
+  /**
+   * Textfeld bearbeiten (Dialog). Bei einem neuen Feld (before = Stand vor dem Setzen) ist Setzen + Text
+   * ein Schritt fürs Rückgängigmachen; Abbrechen oder leerer Text entfernt es wieder.
+   */
+  async function editText(obj, before = null) {
+    if (!obj) return;
+    const isNew = before !== null;
+    const sizes = TEXT_SIZES.map((t) => `<option value="${t.id}"${(obj.size ?? 3) === t.id ? ' selected' : ''}>${esc(t.label)}</option>`).join('');
+    const result = await formDialog({
+      title: isNew ? 'Neues Textfeld' : 'Textfeld bearbeiten',
+      body: field('Text', `<textarea class="input textarea" rows="3" name="text" placeholder="z. B. 3 Runden, dann Wechsel">${isNew ? '' : esc(obj.text)}</textarea>`)
+        + field('Größe', `<select class="input" name="size">${sizes}</select>`)
+        + `<label class="check-row"><input type="checkbox" name="box" value="1"${obj.box ? ' checked' : ''}><span>Weißer Kasten</span></label>`,
+      confirmLabel: isNew ? 'Einfügen' : 'Übernehmen',
+    });
+    const text = String(result?.values.text ?? '').replace(/\s+$/, '');
+    if (!result || !text) {
+      if (isNew) {
+        step().objects = step().objects.filter((o) => o.id !== obj.id);
+        state.selectedId = null;
+        renderAll();
+      }
+      return;
+    }
+    const apply = () => {
+      obj.text = text;
+      obj.size = Number(result.values.size) || obj.size;
+      obj.box = result.values.box === '1';
+    };
+    if (isNew) { apply(); commit(before); } else mutate(apply);
+  }
+
   function duplicateSelected() {
     const obj = selected();
     if (!obj) return;
@@ -827,6 +872,7 @@ export async function mountEditor(root, drillId) {
     return [x, y, pressureOf(event)];
   };
 
+  const lastTap = { id: null, at: 0 };
   function onPointerDown(event) {
     if (ignorePointer(event)) return;
     if (event.pointerType === 'touch') {
@@ -858,6 +904,15 @@ export async function mountEditor(root, drillId) {
     } else if (hit && toolKind !== 'line') {
       const obj = findObj(hit.dataset.id);
       if (!obj) return;
+      // Doppelt antippen/klicken auf ein Textfeld: bearbeiten (eigene Erkennung – iPad kennt kein dblclick)
+      const now = performance.now();
+      if (obj.type === 'text' && lastTap.id === obj.id && now - lastTap.at < 400) {
+        lastTap.id = null;
+        editText(obj);
+        return;
+      }
+      lastTap.id = obj.id;
+      lastTap.at = now;
       select(obj.id);
       startMove(obj, p, before);
     } else if (toolKind === 'select') {
@@ -998,6 +1053,11 @@ export async function mountEditor(root, drillId) {
       finishInk(drag);
       return;
     }
+    if (drag.created && findObj(drag.id)?.type === 'text') {
+      setTool('select');
+      editText(findObj(drag.id), drag.before);
+      return;
+    }
     commit(drag.before);
     renderSelectionPanel();
   }
@@ -1037,6 +1097,7 @@ export async function mountEditor(root, drillId) {
   svg.addEventListener('pointerup', onPointerUp);
   svg.addEventListener('pointercancel', onPointerCancel);
   svg.addEventListener('contextmenu', (event) => event.preventDefault());
+
 
   // ── Buttons, Felder, Tastatur ────────────────────────────────────────
   host.addEventListener('click', (event) => {
@@ -1117,6 +1178,11 @@ export async function mountEditor(root, drillId) {
         if (obj) mutate(() => { obj.rot = ((Number(btn.dataset.value) % 360) + 360) % 360; });
         break;
       }
+      case 'text-size': {
+        const obj = selected();
+        if (obj?.type === 'text') mutate(() => { obj.size = Number(btn.dataset.value); });
+        break;
+      }
       case 'color': {
         const obj = selected();
         if (obj?.type === 'ink') state.inkColor = btn.dataset.value;
@@ -1163,6 +1229,13 @@ export async function mountEditor(root, drillId) {
       case 'kind': mutate(() => { obj.kind = el.value; }); break;
       case 'n': mutate(() => { obj.n = Math.round(number(1, 99)); }); break;
       case 'len': mutate(() => { obj.len = number(1, 4); }); break;
+      case 'text': {
+        const text = el.value.replace(/\s+$/, '');
+        if (text) mutate(() => { obj.text = text; });
+        else el.value = obj.text;
+        break;
+      }
+      case 'box': mutate(() => { obj.box = el.checked; }); break;
       default: break;
     }
   });
@@ -1209,6 +1282,7 @@ export async function mountEditor(root, drillId) {
     }
     else if (key === 'v' && !mod) setTool('select');
     else if (key === 'p' && !mod) setTool('ink');
+    else if (key === 't' && !mod) setTool('text');
     else if (key === '0' && mod) { event.preventDefault(); resetZoom(); }
     else if (state.selectedId && key.startsWith('arrow')) {
       event.preventDefault();

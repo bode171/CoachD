@@ -49,12 +49,23 @@ export const OBJECTS = [
   { type: 'hurdle', label: 'Hindernis' },
 ];
 
+/** Textfeld-Größen (Höhe der Schrift in Symbol-Einheiten, ca. Meter auf der ganzen Eisfläche). */
+export const TEXT_SIZES = [
+  { id: 1, label: 'Klein', h: 0.8 },
+  { id: 2, label: 'Normal', h: 1.05 },
+  { id: 3, label: 'Mittel', h: 1.4 },
+  { id: 4, label: 'Groß', h: 1.9, bold: true },
+  { id: 5, label: 'Überschrift', h: 2.6, bold: true },
+];
+export const DEFAULT_TEXT_SIZE = 3;
+
 export const LINE_STYLES = [
   { id: 'skate', label: 'Skating', group: 'team' },
   { id: 'puck', label: 'Skating mit Puck', group: 'team' },
   { id: 'pass', label: 'Pass', group: 'team' },
   { id: 'shot', label: 'Shot', group: 'team' },
   { id: 'backward', label: 'Backwards', group: 'team' },
+  { id: 'backpuck', label: 'Backwards mit Puck', group: 'team' },
   { id: 'stop', label: 'Stop', group: 'team' },
   { id: 'lateral', label: 'Lateral', group: 'team' },
   { id: 'tpush', label: 'T-Push', group: 'goalie' },
@@ -151,6 +162,12 @@ export function newObject(type, kind, x = 0, y = 0) {
   obj.x = x;
   obj.y = y;
   obj.rot = 0;
+  if (type === 'text') {
+    obj.text = kind ?? 'Text';
+    obj.size = DEFAULT_TEXT_SIZE;
+    obj.box = false;
+    obj.color = '#1D1D1F';
+  }
   if (type === 'player') obj.role = kind;
   if (type === 'goalie' || type === 'marker' || type === 'target') obj.kind = kind;
   if (type === 'shooter') obj.n = kind ?? 1;

@@ -6,7 +6,7 @@ import {
   cumulative, endDirection, f, normals, offset, pathD, polylineLength, resample, sampleCurve, trimEnd, wave,
 } from './geometry.js';
 import {
-  GOALIE_POSITIONS, LINE_STYLES, OBJECTS, PLAYERS, SHOT_MARKERS, SHOT_TARGETS,
+  DEFAULT_TEXT_SIZE, GOALIE_POSITIONS, LINE_STYLES, OBJECTS, PLAYERS, SHOT_MARKERS, SHOT_TARGETS, TEXT_SIZES,
 } from './model.js';
 import { inkMarkup, inkSelectionMarkup } from './ink.js';
 import { backgroundMarkup } from './background.js';
@@ -27,8 +27,47 @@ const PUCK_PILE = [[0, 0], [0.55, 0.1], [-0.5, 0.2], [0.15, 0.52], [-0.25, -0.45
 /** Objekte, die sich drehen lassen (Beschriftungen bleiben immer aufrecht). */
 export const ROTATABLE = new Set(['goal', 'minigoal', 'miniboard', 'hurdle', 'goalie']);
 
+// ── Textfelder ──────────────────────────────────────────────────────────
+// Breite wird geschätzt (das Markup entsteht als Text, ohne Messen im DOM) – Inter-Zeichenbreiten grob nach Gruppen.
+const charWidth = (c) => {
+  if (/[iIl.,:;'!|ftjr\s]/.test(c)) return 0.3;
+  if (/[mwMW]/.test(c)) return 0.86;
+  if (/[A-ZÄÖÜ]/.test(c)) return 0.68;
+  if (/[0-9]/.test(c)) return 0.6;
+  return 0.56;
+};
+const textSize = (obj) => TEXT_SIZES.find((t) => t.id === obj.size) ?? TEXT_SIZES.find((t) => t.id === DEFAULT_TEXT_SIZE);
+const textLines = (obj) => String(obj.text ?? '').split('\n');
+
+/** Maße eines Textfelds (Breite, Höhe, Schriftgröße, Zeilenhöhe) um seine Mitte. */
+export function textBox(obj, s) {
+  const size = textSize(obj);
+  const fs = size.h * s;
+  const lines = textLines(obj);
+  const widest = Math.max(...lines.map((l) => [...l].reduce((sum, c) => sum + charWidth(c), 0)), 1.5);
+  const lh = fs * 1.22;
+  const pad = obj.box ? fs * 0.45 : fs * 0.15;
+  return { fs, lh, lines, bold: Boolean(size.bold), w: widest * fs * (size.bold ? 1.05 : 1) + pad * 2, h: lh * lines.length + pad * 2 };
+}
+
+function textMarkup(obj, ctx) {
+  const { fs, lh, lines, bold, w, h } = textBox(obj, ctx.s);
+  const color = obj.color || '#1D1D1F';
+  const box = obj.box
+    ? `<rect x="${f(-w / 2)}" y="${f(-h / 2)}" width="${f(w)}" height="${f(h)}" rx="${f(fs * 0.3)}" fill="#FFFFFF" stroke="${color}" stroke-width="${f(Math.max(0.06, fs * 0.06))}"/>`
+    : '';
+  const top = -(lh * lines.length) / 2;
+  // Grundlinie: etwa 0,78 der Zeilenhöhe (Inter)
+  const rows = lines.map((line, i) => (line.trim()
+    ? `<text x="0" y="${f(top + lh * i + lh * 0.76)}" text-anchor="middle" font-family="${FONT}" font-size="${f(fs)}" `
+      + `font-weight="${bold ? 700 : 500}" fill="${color}">${esc(line)}</text>`
+    : '')).join('');
+  return `<g${upright(ctx)}><rect class="hit" x="${f(-w / 2)}" y="${f(-h / 2)}" width="${f(w)}" height="${f(h)}" fill="transparent"/>${box}${rows}</g>`;
+}
+
 export function objectRadius(obj, s) {
   switch (obj.type) {
+    case 'text': { const { w, h } = textBox(obj, s); return Math.max(w, h) / 2; }
     case 'player': return 0.95 * s;
     case 'goalie': return 1.15 * s;
     case 'shooter': return 0.9 * s;
@@ -61,6 +100,7 @@ export function objectLabel(obj) {
     case 'target': return `Schussziel: ${findLabel(SHOT_TARGETS, obj.kind)?.label ?? obj.kind}`;
     case 'line': return `Linie: ${LINE_STYLES.find((l) => l.id === obj.style)?.label ?? obj.style}`;
     case 'ink': return 'Freihand-Linie';
+    case 'text': return 'Textfeld';
     default: return OBJECTS.find((o) => o.type === obj.type)?.label ?? obj.type;
   }
 }
@@ -165,7 +205,7 @@ function startDirection(poly, len) {
 function cCuts(body, s) {
   const chord = 1.6 * s;
   const gap = 0.22 * s; // Lücke zwischen zwei Bögen derselben Seite
-  const bulge = 0.78 * s;
+  const bulge = 0.42 * s;
   const rs = resample(body, 0.05 * s);
   const ns = normals(rs);
   const ds = cumulative(rs);
@@ -242,6 +282,14 @@ export function lineMarkup(obj, ctx) {
       // Rückwärts: einzelne C-Cuts, abwechselnd links und rechts, zum Schluss ein kurzer Strich
       out += stroke(cCuts(body, s), w * 0.9);
       break;
+    case 'backpuck': {
+      // Rückwärts mit Puck: C-Cuts und eine gleichmäßige Punktreihe auf der Mitte
+      out += stroke(cCuts(body, s), w * 0.9);
+      const rs = resample(body, 0.5 * s);
+      out += rs.slice(1, -1).map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(0.15 * s)}" fill="${color}" `
+        + `stroke="#FFFFFF" stroke-width="${f(0.05 * s)}"/>`).join('');
+      break;
+    }
     case 'shot': {
       const rs = resample(body, 0.1);
       const ns = normals(rs);
@@ -342,6 +390,9 @@ export function lineMarkup(obj, ctx) {
 export function objectMarkup(obj, ctx) {
   if (obj.type === 'line') return `<g class="obj obj--line" data-id="${esc(obj.id)}">${lineMarkup(obj, ctx)}</g>`;
   if (obj.type === 'ink') return `<g class="obj obj--line obj--ink" data-id="${esc(obj.id)}">${inkMarkup(obj, ctx)}</g>`;
+  if (obj.type === 'text') {
+    return `<g class="obj obj--text" data-id="${esc(obj.id)}" transform="translate(${f(obj.x)} ${f(obj.y)})">${textMarkup(obj, ctx)}</g>`;
+  }
   const rot = ROTATABLE.has(obj.type) && obj.rot ? ` rotate(${f(obj.rot)})` : '';
   const hit = (ctx.coarse ? 1.5 : 1.2) * objectRadius(obj, ctx.s);
   return `<g class="obj" data-id="${esc(obj.id)}" transform="translate(${f(obj.x)} ${f(obj.y)})${rot}">`
@@ -379,6 +430,13 @@ export function selectionMarkup(obj, ctx) {
       handle(`data-handle="point" data-index="${i}" data-for="${esc(obj.id)}"`, x, y)).join('');
   }
 
+  if (obj.type === 'text') {
+    const { w, h } = textBox(obj, s);
+    const m = 0.3 * s;
+    return `<g transform="translate(${f(obj.x)} ${f(obj.y)})"><rect${upright(ctx)} x="${f(-w / 2 - m)}" y="${f(-h / 2 - m)}" `
+         + `width="${f(w + 2 * m)}" height="${f(h + 2 * m)}" rx="${f(0.3 * s)}" fill="none" stroke="${SELECTION_COLOR}" `
+         + `stroke-width="${f(0.08 * s)}" stroke-dasharray="${f(0.3 * s)} ${f(0.2 * s)}" pointer-events="none"/></g>`;
+  }
   const r = objectRadius(obj, s) + 0.3 * s;
   let out = `<circle cx="${f(obj.x)}" cy="${f(obj.y)}" r="${f(r)}" fill="none" stroke="${SELECTION_COLOR}" `
           + `stroke-width="${f(0.08 * s)}" stroke-dasharray="${f(0.3 * s)} ${f(0.2 * s)}" pointer-events="none"/>`;
