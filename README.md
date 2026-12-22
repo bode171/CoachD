@@ -137,3 +137,5 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 **Version 1.1.3:** CoachThem-Import liest jetzt auch einzelne Drill-PDFs (Name, Zeichnung, Description, Key Points) und legt daraus einen Drill an.
 
 **Version 1.2.0:** Textfelder im Drill (5 Größen, wahlweise mit weißem Kasten, Doppeltippen zum Bearbeiten); Backwards schmäler und neu „Backwards mit Puck“ (C-Cuts mit Punktreihe); Mehrfachauswahl in der Drill-Bibliothek, um vielen Drills auf einmal Tags zuzuweisen oder zu entfernen.
+
+**Version 1.3.0:** Plan-Editor: große Vorschau der Drills in der Liste (Maus darüber, auf dem iPad antippen, dort mit „Zum Plan hinzufügen“) und ein verschiebbarer Balken zwischen Plan und Drill-Liste; die Breite wird gemerkt.

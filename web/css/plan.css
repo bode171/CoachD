@@ -26,7 +26,12 @@
 .plan-date--template { background: var(--bg-control); color: var(--text-2); }
 
 /* ---------- Editor-Gerüst ---------- */
-.plan-body { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
+/* --lib-w: Breite der Drill-Liste (Balken); die Zeichnungen in der Liste wachsen mit */
+.plan-editor { --lib-w: 340px; --lib-thumb: clamp(72px, calc(var(--lib-w) * 0.4 - 64px), 240px); }
+.plan-body {
+  position: relative; flex: 1; min-height: 0; display: grid;
+  grid-template-columns: minmax(0, 1fr) min(var(--lib-w), max(300px, 100% - 420px));
+}
 .plan-main { overflow: auto; padding: 24px 24px 48px; min-width: 0; }
 .plan-main > * { max-width: 860px; margin-left: auto; margin-right: auto; }
 .plan-sheet {
@@ -173,7 +178,7 @@ a.plan-item__name:hover { color: var(--accent); }
 
 /* Bibliothek rechts */
 .plan-library {
-  display: flex; flex-direction: column; min-height: 0; gap: 10px; padding: 16px;
+  position: relative; display: flex; flex-direction: column; min-height: 0; gap: 10px; padding: 16px;
   background: var(--bg); border-left: 1px solid var(--separator);
 }
 .plan-library__head { display: flex; align-items: center; gap: 8px; }
@@ -183,23 +188,58 @@ a.plan-item__name:hover { color: var(--accent); }
 .plan-library__list { list-style: none; margin: 0 -4px; padding: 0 4px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .plan-library__empty { padding: 24px 8px; text-align: center; color: var(--text-2); font-size: var(--fs-caption); }
 .lib-card {
-  display: grid; grid-template-columns: 32px 72px minmax(0, 1fr) 34px; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: 32px var(--lib-thumb) minmax(0, 1fr) 34px; align-items: center; gap: 8px;
   padding: 6px 6px 6px 0; border-radius: var(--radius-m); border: 1px solid var(--separator);
   background: var(--bg); cursor: grab; user-select: none; -webkit-user-select: none;
 }
 .lib-card:hover { border-color: var(--accent-tint-border); }
+.lib-card.is-previewed { border-color: var(--accent); }
 .lib-card__grip { width: 32px; }
 .lib-card__main { min-width: 0; }
 .lib-card__name { font-weight: 600; font-size: var(--fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-card__meta { font-size: var(--fs-caption); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-card__in { font-size: 11px; font-weight: 600; color: var(--accent); }
 @media (pointer: coarse) {
-  .lib-card { grid-template-columns: 44px 72px minmax(0, 1fr) 44px; }
+  .lib-card { grid-template-columns: 44px var(--lib-thumb) minmax(0, 1fr) 44px; }
   .lib-card__grip { width: 44px; }
 }
 
+/* Balken: Breite der Drill-Liste ändern */
+.plan-split { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: 12px; cursor: col-resize; touch-action: none; }
+.plan-split::before {
+  content: ''; position: absolute; top: 50%; left: 4px; width: 5px; height: 56px; margin-top: -28px;
+  border-radius: 999px; background: var(--border);
+}
+.plan-split:hover::before, .plan-split.is-active::before { background: var(--accent); }
+.plan-split:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: -3px; }
+@media (pointer: coarse) {
+  .plan-split { left: -30px; width: 46px; }
+  .plan-split::before { left: 34px; }
+}
+
+/* Große Vorschau eines Drills aus der Liste */
+.lib-preview {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; max-height: calc(100vh - 24px); padding: 18px 20px;
+  border: 1px solid var(--separator); border-radius: var(--radius-l); background: var(--bg); box-shadow: var(--shadow-float);
+  pointer-events: none;
+}
+.lib-preview[hidden] { display: none; }
+.lib-preview.is-tapped { pointer-events: auto; }
+.lib-preview__name { margin: 0; font-size: var(--fs-title); line-height: 1.25; overflow-wrap: anywhere; }
+.lib-preview__meta { margin: 4px 0 12px; color: var(--text-2); font-size: var(--fs-caption); }
+.lib-preview__body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.lib-preview.is-tapped .lib-preview__body { overflow: auto; }
+.lib-preview__ice { padding: 8px; border: 1px solid var(--separator); border-radius: var(--radius-m); background: var(--ice); }
+.lib-preview__ice svg { display: block; width: 100%; height: auto; max-height: 50vh; }
+.lib-preview__label { margin-top: 12px; font-size: var(--fs-caption); font-weight: 600; color: var(--text-2); }
+.lib-preview__text { margin: 2px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.lib-preview:not(.is-tapped) .lib-preview__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.lib-preview__add { flex: none; justify-content: center; margin-top: 14px; min-height: 44px; }
+
 /* Schmal (iPad hochkant): Bibliothek als Seitenleiste */
 @media (max-width: 1023px) {
+  .plan-editor { --lib-thumb: 72px; }
+  .plan-split { display: none; }
   .plan-body { grid-template-columns: minmax(0, 1fr); }
   .plan-library {
     position: absolute; top: 0; right: 0; bottom: 0; width: min(360px, 92%); z-index: 20;

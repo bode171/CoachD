@@ -17,6 +17,9 @@ import {
 
 const HISTORY_LIMIT = 100;
 const DRAG_THRESHOLD = 5;
+// Breite der Drill-Liste (Balken zwischen Plan und Liste)
+const LIB_WIDTH = { key: 'planLibraryWidth', def: 340, min: 300, max: 760, plan: 420 };
+const HOVER_DELAY_MS = 250;
 
 export function planEditorSkeleton() {
   return '<div class="editor-host" data-plan-editor><p class="editor-loading">Plan wird geladen …</p></div>';
@@ -69,6 +72,8 @@ function layoutHtml(plan, teams) {
         <section class="goalie-check" data-slot="goalie" aria-label="Goalie-Check"></section>
       </main>
       <aside class="plan-library" aria-label="Drill-Bibliothek">
+        <div class="plan-split" data-split role="separator" aria-orientation="vertical" tabindex="0"
+          aria-label="Breite der Drill-Liste" title="Ziehen: Breite ändern. Doppelklick: zurücksetzen"></div>
         <div class="plan-library__head">
           <h2 class="plan-library__title">Drills</h2>
           <button type="button" class="icon-btn icon-btn--sm plan-library__close" data-pe="toggle-library" aria-label="Bibliothek schließen">${icon('close', 18)}</button>
@@ -76,17 +81,18 @@ function layoutHtml(plan, teams) {
         <label class="search search--sm">${icon('search', 14)}<span class="visually-hidden">Drills suchen</span>
           <input type="search" data-pe-search placeholder="Name, Tags …" autocomplete="off" spellcheck="false"></label>
         <div class="plan-library__filters" data-slot="lib-filters"></div>
-        <p class="plan-library__hint">Ziehen oder + tippen. Auf dem iPad am Griff ziehen.</p>
+        <p class="plan-library__hint">Ziehen oder + tippen. Auf dem iPad: antippen für die große Ansicht, am Griff ziehen.</p>
         <ul class="plan-library__list" data-slot="library"></ul>
       </aside>
     </div>
+    <div class="lib-preview" data-slot="preview" hidden></div>
   </div>`;
 }
 
 export async function mountPlanEditor(root, planId) {
   const host = root.querySelector('[data-plan-editor]');
-  const [taxo, storedPlan, drillList] = await Promise.all([
-    tax.load(), planId ? store.plans.get(planId) : null, store.drills.all(),
+  const [taxo, storedPlan, drillList, savedLibWidth] = await Promise.all([
+    tax.load(), planId ? store.plans.get(planId) : null, store.drills.all(), store.meta.get(LIB_WIDTH.key),
   ]);
   if (!storedPlan) {
     host.innerHTML = '<div class="editor-missing"><h1 class="page__title">Plan nicht gefunden</h1>'
@@ -133,6 +139,7 @@ export async function mountPlanEditor(root, planId) {
     goalie: $('[data-slot="goalie"]'),
     library: $('[data-slot="library"]'),
     libFilters: $('[data-slot="lib-filters"]'),
+    preview: $('[data-slot="preview"]'),
   };
   const libSearch = $('[data-pe-search]');
   const lib = { q: '', teamOnly: Boolean(plan.teamId) };
@@ -313,6 +320,7 @@ export async function mountPlanEditor(root, planId) {
   }
 
   function renderLibrary() {
+    hidePreview();
     const team = teamById.get(plan.teamId);
     slots.libFilters.innerHTML = team
       ? `<button type="button" class="chip chip--tag" data-pe="team-only" aria-pressed="${lib.teamOnly}" style="--tag:${esc(team.color)}">`
@@ -409,6 +417,131 @@ export async function mountPlanEditor(root, planId) {
     location.hash = `#/plan/${encodeURIComponent(p.id)}`;
   }
 
+  // ── Große Vorschau: Maus darüber, auf dem iPad antippen ──
+  let preview = null; // { id, tapped }
+  let hoverTimer = 0;
+  let hoverId = null;
+  let pointerType = 'mouse'; // letzter Zeiger (click kennt pointerType nicht in jedem Safari)
+  let justDragged = false;
+
+  function hidePreview() {
+    clearTimeout(hoverTimer);
+    hoverId = null;
+    if (!preview) return;
+    preview = null;
+    slots.preview.hidden = true;
+    slots.preview.innerHTML = '';
+    slots.library.querySelector('.lib-card.is-previewed')?.classList.remove('is-previewed');
+  }
+
+  function showPreview(card, tapped) {
+    const d = drills.get(card.dataset.id);
+    if (!d) return;
+    hidePreview();
+    preview = { id: d.id, tapped };
+    hoverId = d.id;
+    card.classList.add('is-previewed');
+    const meta = [d.duration ? `${d.duration} Min.` : '', d.steps.length > 1 ? `${d.steps.length} Schritte` : '', drillMeta(d)].filter(Boolean).join(' · ');
+    const text = (title, value) => (value?.trim()
+      ? `<div class="lib-preview__label">${title}</div><p class="lib-preview__text">${esc(value.trim())}</p>` : '');
+    const box = slots.preview;
+    box.classList.toggle('is-tapped', tapped);
+    box.innerHTML = `<h3 class="lib-preview__name">${esc(d.name || 'Ohne Namen')}</h3><div class="lib-preview__meta">${esc(meta)}</div>`
+      + `<div class="lib-preview__body"><div class="lib-preview__ice">${d.steps[0] ? stepSvg(d.steps[0], 'libpreview', d.images) : ''}</div>`
+      + `${text('Beschreibung', d.description)}${text('Coaching Points', d.coachingPoints)}</div>`
+      + (tapped ? `<button type="button" class="btn btn--primary lib-preview__add" data-pe="add" data-id="${esc(d.id)}">${icon('plus', 16)}<span>Zum Plan hinzufügen</span></button>` : '');
+    box.hidden = false;
+    // Links neben der Liste; ist dort kein Platz (iPad hochkant), unter oder über dem Drill
+    const gap = 12;
+    const c = card.getBoundingClientRect();
+    const free = slots.library.closest('.plan-library').getBoundingClientRect().left - 2 * gap;
+    const beside = free >= 320;
+    const width = Math.min(560, beside ? free : window.innerWidth - 2 * gap);
+    box.style.width = `${width}px`;
+    box.style.maxHeight = '';
+    let top;
+    if (beside) {
+      box.style.left = `${free + gap - width}px`;
+      top = c.top + c.height / 2 - box.offsetHeight / 2;
+    } else {
+      box.style.left = `${window.innerWidth - gap - width}px`;
+      const below = window.innerHeight - c.bottom - 2 * gap;
+      const above = c.top - 2 * gap;
+      const down = below >= box.offsetHeight || below >= above;
+      box.style.maxHeight = `${Math.max(down ? below : above, 200)}px`;
+      top = down ? c.bottom + gap : c.top - gap - box.offsetHeight;
+    }
+    box.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - box.offsetHeight - gap))}px`;
+  }
+
+  slots.library.addEventListener('pointerover', (event) => {
+    if (event.pointerType !== 'mouse' || drag || event.buttons) return;
+    const card = event.target.closest('.lib-card');
+    if (!card || card.dataset.id === hoverId) return;
+    const delay = preview ? 0 : HOVER_DELAY_MS; // von Drill zu Drill ohne Warten
+    clearTimeout(hoverTimer);
+    hoverId = card.dataset.id;
+    hoverTimer = setTimeout(() => { if (card.isConnected && !drag) showPreview(card, false); }, delay);
+  });
+  slots.library.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'mouse' && !preview?.tapped) hidePreview();
+  });
+  slots.library.addEventListener('scroll', hidePreview, { passive: true });
+  slots.library.addEventListener('click', (event) => {
+    const card = event.target.closest('.lib-card');
+    if (!card || pointerType === 'mouse' || justDragged || event.target.closest('[data-pe]')) return;
+    if (preview?.tapped && preview.id === card.dataset.id) hidePreview();
+    else showPreview(card, true);
+  });
+  // Tippen daneben schließt die Vorschau
+  const onAnyPointerDown = (event) => {
+    pointerType = event.pointerType || 'mouse';
+    justDragged = false;
+    if (preview && !event.target.closest?.('.lib-preview, .lib-card')) hidePreview();
+  };
+  document.addEventListener('pointerdown', onAnyPointerDown, true);
+  window.addEventListener('resize', hidePreview);
+
+  // ── Balken zwischen Plan und Drill-Liste ──
+  const split = $('[data-split]');
+  let libWidth = LIB_WIDTH.def;
+  function setLibWidth(px) {
+    const room = $('.plan-body').clientWidth - LIB_WIDTH.plan;
+    libWidth = Math.round(Math.max(LIB_WIDTH.min, Math.min(px, LIB_WIDTH.max, Math.max(room, LIB_WIDTH.min))));
+    editorEl.style.setProperty('--lib-w', `${libWidth}px`);
+  }
+  const saveLibWidth = () => store.meta.set(LIB_WIDTH.key, libWidth).catch(console.error);
+  if (Number(savedLibWidth) > 0) editorEl.style.setProperty('--lib-w', `${libWidth = Number(savedLibWidth)}px`);
+  let splitDrag = null;
+  split.addEventListener('pointerdown', (event) => {
+    if (event.button > 0 || splitDrag) return;
+    event.preventDefault();
+    hidePreview();
+    splitDrag = { pointerId: event.pointerId, x: event.clientX, w: split.parentElement.offsetWidth, moved: false };
+    split.classList.add('is-active');
+    try { split.setPointerCapture(event.pointerId); } catch { /* egal */ }
+  });
+  split.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== splitDrag?.pointerId) return;
+    splitDrag.moved = true;
+    setLibWidth(splitDrag.w + splitDrag.x - event.clientX);
+  });
+  const endSplit = (event) => {
+    if (event.pointerId !== splitDrag?.pointerId) return;
+    if (splitDrag.moved) saveLibWidth();
+    splitDrag = null;
+    split.classList.remove('is-active');
+  };
+  split.addEventListener('pointerup', endSplit);
+  split.addEventListener('pointercancel', endSplit);
+  split.addEventListener('dblclick', () => { setLibWidth(LIB_WIDTH.def); saveLibWidth(); });
+  split.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    setLibWidth(split.parentElement.offsetWidth + (event.key === 'ArrowLeft' ? 20 : -20));
+    saveLibWidth();
+  });
+
   // ── Ziehen (Pointer Events: Maus, Finger, Pencil) ──
   let drag = null;
   let scrollRaf = 0;
@@ -468,6 +601,8 @@ export async function mountPlanEditor(root, planId) {
   }
 
   function startDrag() {
+    hidePreview();
+    justDragged = true;
     const src = drag.el;
     const r = src.getBoundingClientRect();
     drag.offX = Math.min(drag.x0 - r.left, 60);
@@ -561,7 +696,7 @@ export async function mountPlanEditor(root, planId) {
       case 'delete-plan': deletePlan(); break;
       case 'as-template': saveAsTemplate(); break;
       case 'from-template': planFromThisTemplate(); break;
-      case 'toggle-library': editorEl.classList.toggle('is-library-open'); break;
+      case 'toggle-library': hidePreview(); editorEl.classList.toggle('is-library-open'); break;
       case 'add': addDrill(id); break;
       case 'remove': mutate(() => { plan.items = plan.items.filter((it) => it.id !== id); }); break;
       case 'minus': setMinutes(id, (Number(findItem(id)?.minutes) || 0) - 1); break;
@@ -636,6 +771,7 @@ export async function mountPlanEditor(root, planId) {
     else if (mod && key === 'y') { event.preventDefault(); redo(); }
     else if (key === 'escape') {
       if (drag) endDrag(false);
+      else if (preview) hidePreview();
       else editorEl.classList.remove('is-library-open');
     }
   }
@@ -647,6 +783,9 @@ export async function mountPlanEditor(root, planId) {
 
   return () => {
     endDrag(false);
+    hidePreview();
+    document.removeEventListener('pointerdown', onAnyPointerDown, true);
+    window.removeEventListener('resize', hidePreview);
     document.removeEventListener('keydown', onKeyDown);
     session.dispose();
   };
