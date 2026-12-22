@@ -18,12 +18,19 @@
 .pdf-export.is-busy .pdf-export__actions .btn { opacity: 0.5; pointer-events: none; }
 .pdf-export.is-busy .pdf-export__pages { cursor: progress; }
 
+.pdf-export__branding {
+  display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 20px; padding: 10px 16px 12px;
+  background: var(--bg); border-bottom: 1px solid var(--separator);
+}
+.pdf-export__branding-title { margin: 0; line-height: var(--control-h); font-size: 15px; font-weight: 600; }
+.pdf-export__branding .branding { flex: 1 1 420px; }
+
 .pdf-export__pages {
   flex: 1; min-height: 0; overflow: auto; padding: 24px 16px 40px;
   display: flex; flex-direction: column; align-items: center; gap: 20px;
 }
-.pdf-sheet { width: min(100%, 640px); flex: 0 0 auto; box-shadow: var(--shadow-card), 0 0 0 1px var(--separator); background: #FFFFFF; }
-.pdf-sheet.is-landscape { width: min(100%, 900px); }
+.pdf-sheet { width: min(100%, 820px); flex: 0 0 auto; box-shadow: var(--shadow-card), 0 0 0 1px var(--separator); background: #FFFFFF; }
+.pdf-sheet.is-landscape { width: min(100%, 1120px); }
 .pdf-sheet svg { display: block; width: 100%; height: auto; }
 /* Gleiche Schrift wie im PDF, auch in den Zeichnungen */
 .pdf-page text { font-family: Helvetica, Arial, sans-serif; }
@@ -33,5 +40,26 @@
   .pdf-export__layouts { order: 3; flex-basis: 100%; justify-content: flex-start; }
 }
 @media (pointer: coarse) {
-  .pdf-export__layouts .chip { height: 44px; }
+  .pdf-export__layouts .chip, .pdf-export__branding .btn, .pdf-export__branding .input { height: 44px; }
+  .pdf-export__branding-title { line-height: 44px; }
+}
+
+/* Drucken: nur die Seiten, jede randlos auf ihrem eigenen A4-Blatt. Die Blatt-Ausrichtung (@page) setzt export.js:
+   nur Querseiten → quer; gemischt → hoch, Querseiten um 90° gedreht (is-print-mixed). */
+@media print {
+  body:has(> .pdf-export) > *:not(.pdf-export) { display: none !important; }
+  html:has(.pdf-export), body:has(> .pdf-export) { height: auto; overflow: visible; background: #FFFFFF; }
+  .dialog-backdrop.pdf-export { position: static; background: none; animation: none; }
+  .pdf-export__panel { position: static; display: block; border-radius: 0; background: none; box-shadow: none; overflow: visible; animation: none; }
+  .pdf-export__bar, .pdf-export__branding { display: none; }
+  .pdf-export__pages { display: block; padding: 0; overflow: visible; }
+  .pdf-sheet, .pdf-sheet.is-landscape { width: 210mm; height: 296.5mm; box-shadow: none; overflow: hidden; break-inside: avoid; }
+  .pdf-sheet.is-landscape { width: 297mm; height: 209.5mm; }
+  .is-print-mixed .pdf-sheet.is-landscape { position: relative; width: 210mm; height: 296.5mm; }
+  .pdf-sheet + .pdf-sheet { break-before: page; }
+  .pdf-sheet > svg { height: 100%; }
+  .is-print-mixed .pdf-sheet.is-landscape > svg {
+    position: absolute; left: 0; top: 0; width: 296.5mm; height: 210mm; transform-origin: 0 0; transform: translateX(210mm) rotate(90deg);
+  }
+  .pdf-export * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

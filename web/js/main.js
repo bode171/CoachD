@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import { DEFAULT_PAGE, NAV_FOOTER, NAV_MAIN, PAGES } from './pages.js';
 import { registerServiceWorker, requestPersistentStorage } from './platform.js';
 import * as store from './store.js';
+import { loadBranding } from './branding.js';
 import { newDrill } from './drill/model.js';
 import { createPlanFlow } from './plan/plans-page.js';
 import { confirmLeave, hasUnsavedChanges } from './doc-session.js';
@@ -150,6 +151,7 @@ async function start() {
   } catch (err) {
     console.error('Lizenz-Prüfung fehlgeschlagen', err);
   }
+  await loadBranding().catch(console.error);
   renderLicenseNote();
   onLicenseChange(() => { renderLicenseNote(); if (!hasUnsavedChanges()) route(); });
   route();

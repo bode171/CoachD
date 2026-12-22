@@ -48,7 +48,8 @@ function layoutHtml(plan, teams) {
           ? '<button type="button" class="btn btn--secondary btn--sm" data-pe="from-template">Plan aus Vorlage</button>'
           : '<button type="button" class="btn btn--secondary btn--sm plan-editor__tpl" data-pe="as-template">Als Vorlage sichern</button>'}
         ${iconButton('share', 'Teilen / als .plan-Datei exportieren', 'share')}
-        ${iconButton('pdf', 'Als PDF exportieren', 'pdf')}
+        ${iconButton('print', 'Drucken (Strg+P)', 'print')}
+        ${iconButton('pdf', 'Als PDF sichern', 'pdf')}
         ${iconButton('trash', plan.isTemplate ? 'Vorlage löschen' : 'Plan löschen', 'delete-plan', 'icon-btn--danger')}
         <button type="button" class="btn btn--secondary btn--sm plan-editor__lib-toggle" data-pe="toggle-library">${icon('plus', 16)}<span>Drills</span></button>
         <button type="button" class="btn btn--secondary btn--sm" data-pe="save-as" title="Sichern als … (Strg+Umschalt+S)">Sichern als …</button>
@@ -384,10 +385,10 @@ export async function mountPlanEditor(root, planId) {
     location.hash = '#/plans';
   }
 
-  function exportPdf() {
+  function exportPdf(print = false) {
     const team = plan.teamId ? teamById.get(plan.teamId)?.name ?? '' : '';
     const fileName = [plan.isTemplate ? 'Vorlage' : plan.date, plan.name || 'Plan'].filter(Boolean).join(' ');
-    openPdfExport({ doc: planDoc(plan, drills, team), fileName, allowLayout: true });
+    openPdfExport({ doc: planDoc(plan, drills, team), fileName, allowLayout: true, print });
   }
 
   async function deletePlan() {
@@ -690,6 +691,7 @@ export async function mountPlanEditor(root, planId) {
       case 'save': save(); break;
       case 'save-as': saveAs(); break;
       case 'pdf': exportPdf(); break;
+      case 'print': exportPdf(true); break;
       case 'share': sharePlan(plan); break;
       case 'undo': undo(); break;
       case 'redo': redo(); break;
@@ -766,6 +768,7 @@ export async function mountPlanEditor(root, planId) {
       if (event.shiftKey) saveAs(); else save();
       return;
     }
+    if (mod && key === 'p') { event.preventDefault(); exportPdf(true); return; }
     if (event.target.closest?.('input, textarea, select')) return;
     if (mod && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
     else if (mod && key === 'y') { event.preventDefault(); redo(); }

@@ -27,12 +27,15 @@ export const SURFACES = [
 export const isGoalieSurface = (id) => SURFACES.find((s) => s.id === id)?.group === 'goalie';
 
 export const PLAYERS = [
+  // Dreier-Reihen im Werkzeug-Feld
+  { role: 'F', label: 'Forward (ohne Nummer)' },
+  { role: 'D', label: 'Defense (ohne Nummer)' },
+  { role: 'G', label: 'Goalie' },
   { role: 'F1', label: 'Forward 1' },
   { role: 'F2', label: 'Forward 2' },
   { role: 'F3', label: 'Forward 3' },
   { role: 'D1', label: 'Defense 1' },
   { role: 'D2', label: 'Defense 2' },
-  { role: 'G', label: 'Goalie' },
   { role: 'C', label: 'Coach' },
   { role: 'X', label: 'Gegner X' },
   { role: 'O', label: 'Partner O' },
@@ -120,6 +123,13 @@ export const LINE_COLORS = [
   { id: '#1F8A70', label: 'Grün' },
 ];
 
+/** Grundfarben der Spieler-Symbole (erster Buchstabe der Rolle); obj.color geht vor. */
+export const PLAYER_COLORS = { F: '#0A64D6', D: '#003E92', G: '#1F8A70', C: '#1D1D1F', X: '#D70015', O: '#E07A00' };
+
+/** Mini-Bande: eine Länge am Stück (m) und größte ziehbare Länge (Diagonale der Eisfläche). */
+export const BOARD_PIECE = 2.5;
+export const BOARD_MAX = 67.5;
+
 export const AGE_GROUPS = ['U9', 'U11', 'U13', 'U15', 'U17', 'U20', 'Senioren', 'Alle'];
 
 export function newStep(copyFrom) {
@@ -171,7 +181,7 @@ export function newObject(type, kind, x = 0, y = 0) {
   if (type === 'player') obj.role = kind;
   if (type === 'goalie' || type === 'marker' || type === 'target') obj.kind = kind;
   if (type === 'shooter') obj.n = kind ?? 1;
-  if (type === 'miniboard') obj.len = 2;
+  if (type === 'miniboard') obj.len = BOARD_PIECE;
   return obj;
 }
 

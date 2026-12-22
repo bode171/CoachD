@@ -6,18 +6,18 @@ import {
   cumulative, endDirection, f, normals, offset, pathD, polylineLength, resample, sampleCurve, trimEnd, wave,
 } from './geometry.js';
 import {
-  DEFAULT_TEXT_SIZE, GOALIE_POSITIONS, LINE_STYLES, OBJECTS, PLAYERS, SHOT_MARKERS, SHOT_TARGETS, TEXT_SIZES,
+  BOARD_PIECE, DEFAULT_TEXT_SIZE, GOALIE_POSITIONS, LINE_STYLES, OBJECTS, PLAYERS, PLAYER_COLORS, SHOT_MARKERS, SHOT_TARGETS, TEXT_SIZES,
 } from './model.js';
 import { inkMarkup, inkSelectionMarkup } from './ink.js';
 import { backgroundMarkup } from './background.js';
 import { goalShape, rinkMarkup, surfaceView } from './rink.js';
 
 const FONT = "Inter, 'Segoe UI', system-ui, sans-serif";
-const TEAM_COLORS = { F: '#0A64D6', D: '#003E92', G: '#1F8A70', C: '#1D1D1F' };
-const OPPONENT_COLORS = { X: '#D70015', O: '#E07A00' };
 const GOALIE_COLOR = '#1F8A70';
 const SHOOTER_COLOR = '#6E3AD6';
 const MARKER_COLORS = { rebound: '#E07A00', screen: '#6E6E73', tip: '#0A64D6' };
+const BOARD_COLORS = { fill: '#CF3F17', edge: '#7E1F08' };
+const TIRE_TREAD = 24; // Profilblöcke rundherum
 const TARGET_COLOR = '#D70015';
 export const SELECTION_COLOR = '#0A64D6';
 
@@ -65,6 +65,14 @@ function textMarkup(obj, ctx) {
   return `<g${upright(ctx)}><rect class="hit" x="${f(-w / 2)}" y="${f(-h / 2)}" width="${f(w)}" height="${f(h)}" fill="transparent"/>${box}${rows}</g>`;
 }
 
+/** Die beiden Enden einer Mini-Bande. */
+export function boardEnds(obj) {
+  const a = ((obj.rot || 0) * Math.PI) / 180;
+  const h = (obj.len ?? BOARD_PIECE) / 2;
+  const [dx, dy] = [Math.cos(a) * h, Math.sin(a) * h];
+  return [[obj.x - dx, obj.y - dy], [obj.x + dx, obj.y + dy]];
+}
+
 export function objectRadius(obj, s) {
   switch (obj.type) {
     case 'text': { const { w, h } = textBox(obj, s); return Math.max(w, h) / 2; }
@@ -78,8 +86,8 @@ export function objectRadius(obj, s) {
     case 'cone': return 0.6 * s;
     case 'goal': return 1.25;
     case 'minigoal': return 0.7;
-    case 'miniboard': return (obj.len ?? 2) / 2;
-    case 'tire': return 0.62 * s;
+    case 'miniboard': return (obj.len ?? BOARD_PIECE) / 2;
+    case 'tire': return 0.78 * s;
     case 'hurdle': return 0.95 * s;
     default: return 0.8 * s;
   }
@@ -116,8 +124,10 @@ const upright = (ctx, rot = 0) => {
 function playerMarkup(obj, ctx) {
   const { s } = ctx;
   const label = obj.label || obj.role;
-  const opponent = OPPONENT_COLORS[obj.role];
-  const fill = opponent ? '#FFFFFF' : (TEAM_COLORS[obj.role[0]] ?? TEAM_COLORS.F);
+  const color = obj.color || PLAYER_COLORS[obj.role[0]] || PLAYER_COLORS.F;
+  // Gegner X und Partner O: weißer Kreis mit farbigem Rand
+  const opponent = obj.role === 'X' || obj.role === 'O' ? color : null;
+  const fill = opponent ? '#FFFFFF' : color;
   const ink = opponent ?? '#FFFFFF';
   const size = (label.length > 2 ? 0.7 : 0.9) * s;
   return `<circle r="${f(0.95 * s)}" fill="${fill}" stroke="${opponent ?? '#FFFFFF'}" stroke-width="${f(0.14 * s)}"/>`
@@ -171,17 +181,37 @@ function shapeMarkup(obj, ctx) {
     case 'minigoal':
       return goalShape(0.09, 0.55);
     case 'miniboard': {
-      const len = obj.len ?? 2;
-      return `<rect x="${f(-len / 2)}" y="-0.13" width="${f(len)}" height="0.26" rx="0.08" fill="#FFFFFF" stroke="#2C2C30" stroke-width="0.07"/>`
-           + `<path d="M${f(-len / 2 + 0.25)} 0H${f(len / 2 - 0.25)}" stroke="#C7CCD4" stroke-width="0.04" stroke-dasharray="0.12 0.12"/>`;
+      const len = obj.len ?? BOARD_PIECE;
+      // Volle Farbe; lange Banden bestehen sichtbar aus Teilen von 2,5 m.
+      const n = Math.max(1, Math.round(len / BOARD_PIECE));
+      const piece = len / n;
+      const h = 0.34 * s; // halbe Dicke
+      let out = `<rect x="${f(-len / 2)}" y="${f(-h)}" width="${f(len)}" height="${f(2 * h)}" rx="${f(0.1 * s)}" `
+        + `fill="${BOARD_COLORS.fill}" stroke="${BOARD_COLORS.edge}" stroke-width="${f(0.09 * s)}"/>`;
+      for (let k = 1; k < n; k++) {
+        const x = -len / 2 + k * piece;
+        out += `<path d="M${f(x)} ${f(-h)}V${f(h)}" stroke="${BOARD_COLORS.edge}" stroke-width="${f(0.12 * s)}"/>`;
+      }
+      return out;
     }
     case 'cone':
       return `<g${upright(ctx)}><path d="M0 ${f(-0.6 * s)}L${f(0.5 * s)} ${f(0.42 * s)}L${f(-0.5 * s)} ${f(0.42 * s)}Z" `
            + `fill="#FF8A1F" stroke="#C45A00" stroke-width="${f(0.07 * s)}" stroke-linejoin="round"/></g>`;
     case 'goal':
       return goalShape(0.14);
-    case 'tire':
-      return `<circle r="${f(0.5 * s)}" fill="none" stroke="#1D1D1F" stroke-width="${f(0.2 * s)}"/>`;
+    case 'tire': {
+      // Von oben: dicker Gummi mit feinem Profil am Rand, glatte Seitenwand, offene Mitte
+      let tread = '';
+      for (let k = 0; k < TIRE_TREAD; k++) {
+        const a = (2 * Math.PI * k) / TIRE_TREAD;
+        const [c, d] = [Math.cos(a) * s, Math.sin(a) * s];
+        tread += `M${f(0.63 * c)} ${f(0.63 * d)}L${f(0.75 * c)} ${f(0.75 * d)}`;
+      }
+      const ring = (r, w, color) => `<circle r="${f(r * s)}" fill="none" stroke="${color}" stroke-width="${f(w * s)}"/>`;
+      return ring(0.53, 0.46, '#1D1D1F')
+           + `<path d="${tread}" fill="none" stroke="#8E8E93" stroke-width="${f(0.035 * s)}"/>`
+           + ring(0.6, 0.035, '#8E8E93') + ring(0.46, 0.1, '#3A3A3F') + ring(0.33, 0.06, '#6E6E73');
+    }
     case 'hurdle':
       return `<path d="M${f(-0.85 * s)} 0H${f(0.85 * s)}" stroke="#E07A00" stroke-width="${f(0.22 * s)}" stroke-linecap="round"/>`
            + `<path d="M${f(-0.85 * s)} ${f(-0.3 * s)}V${f(0.3 * s)}M${f(0.85 * s)} ${f(-0.3 * s)}V${f(0.3 * s)}" `
@@ -395,6 +425,13 @@ export function objectMarkup(obj, ctx) {
   }
   const rot = ROTATABLE.has(obj.type) && obj.rot ? ` rotate(${f(obj.rot)})` : '';
   const hit = (ctx.coarse ? 1.5 : 1.2) * objectRadius(obj, ctx.s);
+  if (obj.type === 'miniboard') {
+    // Tippfläche folgt der Bande – ein Kreis würde bei langen Banden alles daneben verdecken
+    const len = obj.len ?? BOARD_PIECE;
+    const m = (ctx.coarse ? 0.9 : 0.6) * ctx.s;
+    return `<g class="obj" data-id="${esc(obj.id)}" transform="translate(${f(obj.x)} ${f(obj.y)})${rot}">`
+         + `<rect class="hit" x="${f(-len / 2 - 0.2)}" y="${f(-m)}" width="${f(len + 0.4)}" height="${f(2 * m)}" fill="transparent"/>${shapeMarkup(obj, ctx)}</g>`;
+  }
   return `<g class="obj" data-id="${esc(obj.id)}" transform="translate(${f(obj.x)} ${f(obj.y)})${rot}">`
        + `<circle class="hit" r="${f(hit)}" fill="transparent"/>${shapeMarkup(obj, ctx)}</g>`;
 }
@@ -436,6 +473,15 @@ export function selectionMarkup(obj, ctx) {
     return `<g transform="translate(${f(obj.x)} ${f(obj.y)})"><rect${upright(ctx)} x="${f(-w / 2 - m)}" y="${f(-h / 2 - m)}" `
          + `width="${f(w + 2 * m)}" height="${f(h + 2 * m)}" rx="${f(0.3 * s)}" fill="none" stroke="${SELECTION_COLOR}" `
          + `stroke-width="${f(0.08 * s)}" stroke-dasharray="${f(0.3 * s)} ${f(0.2 * s)}" pointer-events="none"/></g>`;
+  }
+  if (obj.type === 'miniboard') {
+    // Griffe an beiden Enden: ziehen ändert Länge und Richtung
+    const m = 0.6 * s;
+    const len = obj.len ?? BOARD_PIECE;
+    return `<rect transform="translate(${f(obj.x)} ${f(obj.y)}) rotate(${f(obj.rot || 0)})" x="${f(-len / 2 - m)}" y="${f(-m)}" `
+         + `width="${f(len + 2 * m)}" height="${f(2 * m)}" rx="${f(0.3 * s)}" fill="none" stroke="${SELECTION_COLOR}" `
+         + `stroke-width="${f(0.08 * s)}" stroke-dasharray="${f(0.3 * s)} ${f(0.2 * s)}" pointer-events="none"/>`
+         + boardEnds(obj).map(([x, y], i) => handle(`data-handle="board" data-index="${i}" data-for="${esc(obj.id)}"`, x, y)).join('');
   }
   const r = objectRadius(obj, s) + 0.3 * s;
   let out = `<circle cx="${f(obj.x)}" cy="${f(obj.y)}" r="${f(r)}" fill="none" stroke="${SELECTION_COLOR}" `

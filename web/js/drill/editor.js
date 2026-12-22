@@ -10,33 +10,36 @@ import { openPdfExport } from '../pdf/export.js';
 import { drillDoc } from '../pdf/layout.js';
 import { shareDrill } from '../exchange.js';
 import { attachBackground, backgroundMarkup, loadImageFile, pruneImages } from './background.js';
-import { dist, f, polylineLength, simplify } from './geometry.js';
+import { dist, f, polylineLength, sampleCurve, simplify } from './geometry.js';
 import {
-  AGE_GROUPS, GOALIE_FOCUS, GOALIE_POSITIONS, LINE_COLORS, LINE_STYLES, OBJECTS, PLAYERS, SHOT_MARKERS, SHOT_TARGETS,
+  AGE_GROUPS, BOARD_MAX, BOARD_PIECE, GOALIE_FOCUS, GOALIE_LINE_COLOR, GOALIE_POSITIONS, LINE_COLORS, LINE_STYLES, OBJECTS, PLAYERS, PLAYER_COLORS, SHOT_MARKERS, SHOT_TARGETS,
   SURFACES, TEXT_SIZES, countShots, isGoalieSurface, newObject, newStep, surfaceLabel, uid, upgradeDrill,
 } from './model.js';
 import {
-  ROTATABLE, handleOffset, isStroke, lineMarkup, objectLabel, objectMarkup, objectsMarkup, selectionMarkup,
+  ROTATABLE, boardEnds, handleOffset, isStroke, lineMarkup, objectLabel, objectMarkup, objectRadius, objectsMarkup, selectionMarkup, textBox,
 } from './render.js';
 import {
   CONVERT_STYLES, convertButtons, inkMarkup, inkToLinePoints, suggestStyle,
 } from './ink.js';
-import { gridMarkup, gridStep, rinkMarkup, surfaceView } from './rink.js';
+import { RINK, gridMarkup, gridStep, rinkMarkup, surfaceView } from './rink.js';
 
 const HISTORY_LIMIT = 100;
+const HOLD_MS = 500; // so lange stillhalten, dann wird der Strich gerade
+const HOLD_PX = 8; // Zittern, das noch als Stillhalten gilt
 const PALM_GUARD_MS = 1500; // Finger-Eingaben kurz nach dem Pencil ignorieren (Handballen)
 const coarsePointer = () => window.matchMedia('(pointer: coarse)').matches;
 
 const HINTS = {
   select: 'Antippen zum Auswählen, ziehen zum Verschieben. Mit dem Pencil zeichnest du direkt frei, zwei Finger zoomen.',
-  ink: 'Freihand zeichnen – mit dem Pencil folgt die Strichstärke dem Druck. Danach optional in eine saubere Linie umwandeln.',
+  ink: 'Freihand zeichnen – mit dem Pencil folgt die Strichstärke dem Druck. Am Ende kurz stillhalten: Der Strich wird gerade.',
   player: 'Auf die Eisfläche tippen, um den Spieler zu setzen – gleich weiterziehen zum Platzieren.',
   object: 'Auf die Eisfläche tippen, um das Objekt zu setzen.',
+  board: 'Mini-Banden von A nach B ziehen – so lang du willst. Tippen setzt ein einzelnes Teil.',
   goalie: 'Goalie-Position setzen. Die Spitze zeigt die Blickrichtung – am runden Griff drehen.',
   shooter: 'Schützen setzen – sie werden automatisch durchnummeriert (Schussreihenfolge).',
   marker: 'Marker für Rebound, Screen oder Tip setzen.',
   target: 'Schussziel setzen – am besten in der Tor-Frontansicht.',
-  line: 'Linie mit Maus, Finger oder Pencil ziehen. Fast gerade Striche werden gerade.',
+  line: 'Linie mit Maus, Finger oder Pencil ziehen. Kurz stillhalten macht sie ganz gerade.',
   text: 'Auf die Eisfläche tippen, um ein Textfeld zu setzen. Doppelt antippen zum Bearbeiten.',
 };
 
@@ -58,8 +61,8 @@ function symbolPreview(obj) {
   return `<svg class="tool__svg" viewBox="-1.5 -1.5 3 3" aria-hidden="true">${objectMarkup({ ...obj, id: 'tool' }, TOOL_CTX)}</svg>`;
 }
 
-function linePreview(style) {
-  const obj = { id: 'tool', type: 'line', style, color: '#1D1D1F', points: [[0.35, 0], [4.65, 0]] };
+function linePreview(style, color = '#1D1D1F') {
+  const obj = { id: 'tool', type: 'line', style, color, points: [[0.35, 0], [4.65, 0]] };
   return `<svg class="tool__svg tool__svg--line" viewBox="0 -1 5 2" aria-hidden="true">${lineMarkup(obj, { s: 0.8, viewRot: 0 })}</svg>`;
 }
 
@@ -80,6 +83,7 @@ function toolsHtml() {
   return `<button type="button" class="tool tool--row tool--select" data-tool="select">${icon('cursor', 20)}<span>Auswahl</span></button>`
     + `<button type="button" class="tool tool--row tool--select" data-tool="ink" title="Freihand (P)">${icon('pencil', 20)}<span>Freihand</span></button>`
     + `<button type="button" class="tool tool--row tool--select" data-tool="text" title="Textfeld (T)">${icon('text', 20)}<span>Text</span></button>`
+    + `<div class="tools__colors" data-slot="tool-colors" role="group" aria-label="Farbe"></div>`
     + `<div class="segmented segmented--block" role="group" aria-label="Werkzeuge">`
     + `<button type="button" data-ed="palette" data-value="team">Team</button>`
     + `<button type="button" data-ed="palette" data-value="goalie">Goalie</button></div>`
@@ -105,6 +109,19 @@ function goalieFieldsHtml(drill) {
     + field('Pause (Sek.)', `<input class="input" type="number" min="0" max="600" inputmode="numeric" data-goalie="rest" value="${esc(g.rest ?? '')}">`)
     + `</div><p class="field__hint" data-slot="shots-hint"></p>`;
 }
+
+const swatchesHtml = (action, current, disabled = false) => LINE_COLORS.map((c) =>
+  `<button type="button" class="swatch" style="background:${c.id}" data-ed="${action}" data-value="${c.id}" aria-pressed="${current === c.id}" `
+  + `title="${esc(c.label)}" aria-label="${esc(c.label)}"${disabled ? ' disabled' : ''}></button>`).join('');
+
+/** Farb-Gruppe eines Elements oder Werkzeugs: F, D, X … einzeln; Linien, Freihand und Text zusammen. */
+function colorKey(kind, arg) {
+  if (kind === 'player') return arg[0];
+  if (kind === 'line') return LINE_STYLES.find((l) => l.id === arg)?.group === 'goalie' ? 'goalie-line' : 'pen';
+  return kind === 'ink' || kind === 'text' ? 'pen' : null;
+}
+const objColorKey = (obj) => colorKey(obj.type, obj.role ?? obj.style);
+const defaultColor = (key) => PLAYER_COLORS[key] ?? (key === 'goalie-line' ? GOALIE_LINE_COLOR : '#1D1D1F');
 
 const field = (label, control, extraClass = '') =>
   `<label class="field ${extraClass}"><span class="field__label">${esc(label)}</span>${control}</label>`;
@@ -152,7 +169,8 @@ function layoutHtml(drill) {
         ${iconButton('redo', 'Wiederholen (Strg+Y)', 'redo')}
         <span class="editor__divider"></span>
         ${iconButton('share', 'Teilen / als .drill-Datei exportieren', 'share')}
-        ${iconButton('pdf', 'Als PDF exportieren', 'pdf')}
+        ${iconButton('print', 'Drucken (Strg+P)', 'print')}
+        ${iconButton('pdf', 'Als PDF sichern', 'pdf')}
         ${iconButton('trash', 'Drill löschen', 'delete-drill', 'icon-btn--danger')}
         ${iconButton('sidebar', 'Details ein-/ausblenden', 'toggle-inspector', 'editor__inspector-toggle')}
         <button type="button" class="btn btn--secondary btn--sm" data-ed="save-as" title="Sichern als … (Strg+Umschalt+S)">Sichern als …</button>
@@ -186,6 +204,7 @@ function layoutHtml(drill) {
               <g data-layer="selection"/>
             </g>
           </svg>
+          <button type="button" class="delete-cross" data-ed="delete" data-slot="cross" title="Löschen (Entf)" aria-label="Element löschen" hidden>${icon('close', 14)}</button>
           <div class="convert-bar" data-slot="convert" hidden></div>
           <button type="button" class="zoom-reset" data-ed="zoom-reset" hidden></button>
         </div>
@@ -246,7 +265,8 @@ export async function mountEditor(root, drillId) {
     undo: [],
     redo: [],
     drag: null,
-    inkColor: '#1D1D1F',
+    crossFor: null, // angetipptes Element – bekommt das Lösch-Kreuz auch, wenn noch ein Werkzeug aktiv ist
+    colors: {}, // gewählte Farbe je Farb-Gruppe (colorKey)
     zoom: null, // { k, cx, cy } – Ausschnitt-Vergrößerung (zwei Finger, Strg+Mausrad)
   };
 
@@ -262,11 +282,13 @@ export async function mountEditor(root, drillId) {
     steps: $('[data-slot="steps"]'),
     hint: $('[data-slot="hint"]'),
     selection: $('[data-slot="selection"]'),
+    toolColors: $('[data-slot="tool-colors"]'),
     selectionActions: $('[data-slot="selection-actions"]'),
     'surface-label': $('[data-slot="surface-label"]'),
     'surface-menu': $('[data-slot="surface-menu"]'),
     convert: $('[data-slot="convert"]'),
     zoom: $('[data-ed="zoom-reset"]'),
+    cross: $('[data-slot="cross"]'),
   };
 
   const step = () => state.drill.steps[state.stepIndex];
@@ -381,6 +403,7 @@ export async function mountEditor(root, drillId) {
     }
     svg.setAttribute('viewBox', box.map(f).join(' '));
     renderZoomButton();
+    renderCross();
   }
   function renderZoomButton() {
     slots.zoom.hidden = !state.zoom;
@@ -417,7 +440,60 @@ export async function mountEditor(root, drillId) {
   const renderSelection = () => {
     const obj = selected();
     layer('selection').innerHTML = obj ? selectionMarkup(obj, ctx) : '';
+    renderCross();
   };
+
+  /**
+   * Lösch-Kreuz neben dem ausgewählten Element. Frisch gesetzte Elemente bekommen es erst beim Antippen,
+   * damit es beim schnellen Setzen mehrerer Spieler nicht im Weg ist.
+   */
+  function renderCross() {
+    const obj = selected();
+    const show = obj && !state.drag && (state.tool === 'select' || state.crossFor === obj.id);
+    slots.cross.hidden = !show;
+    if (!show) return;
+    const m = layer('selection').getScreenCTM();
+    if (!m) { slots.cross.hidden = true; return; }
+    const box = svg.getBoundingClientRect();
+    const scale = Math.hypot(m.a, m.b);
+    const toScreen = ([x, y]) => [m.a * x + m.c * y + m.e - box.left, m.b * x + m.d * y + m.f - box.top];
+    const gap = ctx.coarse ? 26 : 19; // Abstand Element–Mitte des Kreuzes
+    let spots;
+    if (isStroke(obj) || obj.type === 'miniboard') {
+      // Neben der Mitte der Linie bzw. Bande, auf der oberen Seite zuerst
+      const path = (obj.type === 'miniboard' ? boardEnds(obj) : obj.type === 'line' ? sampleCurve(obj.points) : obj.points).map(toScreen);
+      const half = polylineLength(path) / 2;
+      let i = 1;
+      let run = dist(path[0], path[1]);
+      while (i < path.length - 1 && run < half) { i += 1; run += dist(path[i - 1], path[i]); }
+      const [p, q] = [path[i - 1], path[i]];
+      const d = dist(p, q) || 1;
+      const t = Math.min(1, Math.max(0, 1 - (run - half) / d));
+      const mid = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      let n = [(q[1] - p[1]) / d, -(q[0] - p[0]) / d];
+      if (n[1] > 0.01 || (Math.abs(n[1]) <= 0.01 && n[0] < 0)) n = [-n[0], -n[1]];
+      const off = 0.6 * ctx.s * scale + gap;
+      spots = [1, -1].map((k) => [mid[0] + k * n[0] * off, mid[1] + k * n[1] * off]);
+    } else {
+      const c = toScreen([obj.x, obj.y]);
+      const text = obj.type === 'text' ? textBox(obj, ctx.s) : null;
+      const r = ((objectRadius(obj, ctx.s) + 0.3 * ctx.s) * scale + gap) * Math.SQRT1_2;
+      const [ox, oy] = text ? [(text.w * scale) / 2 + gap * 0.8, (text.h * scale) / 2 + gap * 0.8] : [r, r];
+      // Dreh-Griff frei lassen
+      const rot = ROTATABLE.has(obj.type) ? (((obj.rot || 0) - 90 + handleOffset(obj)) * Math.PI) / 180 : null;
+      const grip = rot === null ? null : [m.a * Math.cos(rot) + m.c * Math.sin(rot), m.b * Math.cos(rot) + m.d * Math.sin(rot)];
+      spots = [[1, -1], [-1, -1], [1, 1], [-1, 1]]
+        .filter(([sx, sy]) => !grip || (grip[0] * sx + grip[1] * sy) / (Math.hypot(...grip) * Math.SQRT2) < 0.8)
+        .map(([sx, sy]) => [c[0] + sx * ox, c[1] + sy * oy]);
+    }
+    const inside = ([x, y]) => x > 16 && y > 16 && x < box.width - 16 && y < box.height - 16;
+    // Möglichst kein anderes Element verdecken
+    const free = (spot) => step().objects.every((o) => o === obj || isStroke(o)
+      || dist(toScreen([o.x, o.y]), spot) > objectRadius(o, ctx.s) * scale * (o.type === 'miniboard' ? 0 : 1) + 14);
+    const spot = spots.find((p) => inside(p) && free(p)) ?? spots.find(inside) ?? spots[0];
+    slots.cross.style.left = `${Math.min(box.width - 16, Math.max(16, spot[0]))}px`;
+    slots.cross.style.top = `${Math.min(box.height - 16, Math.max(16, spot[1]))}px`;
+  }
 
   function renderSteps() {
     const tabs = state.drill.steps.map((_, i) =>
@@ -427,6 +503,37 @@ export async function mountEditor(root, drillId) {
       : '';
     slots.steps.innerHTML = tabs.join('')
       + `<button type="button" class="step-tab step-tab--add" data-ed="add-step" title="Progression hinzufügen (Kopie dieses Schritts)">${icon('plus', 14)}<span>Schritt</span></button>${remove}`;
+  }
+
+  /** Farbe des nächsten Elements (Werkzeug) bzw. des ausgewählten (Werkzeug „Auswahl“). */
+  const toolColor = (key) => state.colors[key] ?? defaultColor(key);
+  function activeColorKey() {
+    const [kind, arg] = state.tool.split(':');
+    if (kind !== 'select') return colorKey(kind, arg);
+    return selected() ? objColorKey(selected()) : null;
+  }
+  function renderToolColors() {
+    const key = activeColorKey();
+    const current = key && (state.tool === 'select' ? selected().color || defaultColor(key) : toolColor(key));
+    slots.toolColors.innerHTML = swatchesHtml('tool-color', current, !key);
+    // Werkzeug-Symbole zeigen, in welcher Farbe gezeichnet wird
+    for (const b of host.querySelectorAll('[data-tool^="player:"], [data-tool^="line:"]')) {
+      const [kind, arg] = b.dataset.tool.split(':');
+      const color = toolColor(colorKey(kind, arg));
+      if (b.dataset.color === color) continue;
+      b.dataset.color = color;
+      b.querySelector('svg').outerHTML = kind === 'line' ? linePreview(arg, color) : symbolPreview({ ...newObject('player', arg), color });
+    }
+  }
+  function pickToolColor(value) {
+    const key = activeColorKey();
+    if (!key) return;
+    if (state.tool === 'select') {
+      mutate(() => { selected().color = value; });
+      return;
+    }
+    state.colors[key] = value;
+    renderToolColors();
   }
 
   function renderChrome() {
@@ -445,12 +552,13 @@ export async function mountEditor(root, drillId) {
       ? `Gezählt aus Shot-Linien und Schützen: ${autoShots}. Leer lassen = automatisch.`
       : 'Leer lassen = automatisch aus Shot-Linien und Schützen.';
     $('[data-ed="grid"]').setAttribute('aria-pressed', String(state.grid));
-    for (const b of host.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === state.tool));
+    for (const b of host.querySelectorAll('button[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === state.tool));
     $('[data-ed="undo"]').disabled = !state.undo.length;
     $('[data-ed="redo"]').disabled = !state.redo.length;
     svg.dataset.tool = state.tool.split(':')[0];
-    slots.hint.textContent = HINTS[state.tool.split(':')[0]];
+    slots.hint.textContent = HINTS[state.tool === 'object:miniboard' ? 'board' : state.tool.split(':')[0]];
     const sel = selected();
+    renderToolColors();
     slots.convert.hidden = !(sel?.type === 'ink');
     if (sel?.type === 'ink') {
       slots.convert.innerHTML = `<span class="convert-bar__label">Umwandeln</span>${convertButtons(suggestStyle(sel.points, step().surface, ctx.s))}`;
@@ -468,10 +576,12 @@ export async function mountEditor(root, drillId) {
       return;
     }
     let html = `<h3 class="inspector__head">${esc(objectLabel(obj))}</h3>`;
+    const swatches = objColorKey(obj) ? swatchesHtml('color', obj.color || defaultColor(objColorKey(obj))) : '';
     const kindSelect = (label, list) => field(label, `<select class="input" data-prop="kind">${list.map((k) =>
       `<option value="${k.kind}"${k.kind === obj.kind ? ' selected' : ''}>${esc(k.label)}</option>`).join('')}</select>`);
     if (obj.type === 'player') {
-      html += field('Beschriftung', `<input class="input" data-prop="label" maxlength="3" value="${esc(obj.label || obj.role)}" autocomplete="off">`);
+      html += field('Beschriftung', `<input class="input" data-prop="label" maxlength="3" value="${esc(obj.label || obj.role)}" autocomplete="off">`)
+            + `<div class="field"><span class="field__label">Farbe</span><div class="swatches">${swatches}</div></div>`;
     }
     if (obj.type === 'goalie') html += kindSelect('Position', GOALIE_POSITIONS);
     if (obj.type === 'marker') html += kindSelect('Art', SHOT_MARKERS);
@@ -480,33 +590,24 @@ export async function mountEditor(root, drillId) {
       html += field('Nummer (Schussreihenfolge)', `<input class="input" type="number" min="1" max="99" inputmode="numeric" data-prop="n" value="${esc(obj.n)}">`);
     }
     if (obj.type === 'miniboard') {
-      html += field('Länge (m)', `<input class="input" type="number" min="1" max="4" step="0.5" inputmode="decimal" data-prop="len" value="${esc(obj.len ?? 2)}">`);
+      html += field('Länge (m)', `<input class="input" type="number" min="${BOARD_PIECE}" max="${BOARD_MAX}" step="${BOARD_PIECE}" inputmode="decimal" data-prop="len" value="${esc(obj.len ?? BOARD_PIECE)}">`);
     }
     if (obj.type === 'line') {
       const optionsFor = (group) => LINE_STYLES.filter((l) => l.group === group)
         .map((l) => `<option value="${l.id}"${l.id === obj.style ? ' selected' : ''}>${esc(l.label)}</option>`).join('');
       const styles = `<optgroup label="Team">${optionsFor('team')}</optgroup><optgroup label="Goalie">${optionsFor('goalie')}</optgroup>`;
-      const swatches = LINE_COLORS.map((c) =>
-        `<button type="button" class="swatch" style="background:${c.id}" data-ed="color" data-value="${c.id}" `
-        + `aria-pressed="${(obj.color || '#1D1D1F') === c.id}" title="${esc(c.label)}" aria-label="${esc(c.label)}"></button>`).join('');
       html += field('Linienart', `<select class="input" data-prop="style">${styles}</select>`)
             + `<div class="field"><span class="field__label">Farbe</span><div class="swatches">${swatches}</div></div>`;
     }
     if (obj.type === 'text') {
       const sizes = TEXT_SIZES.map((t) => `<button type="button" class="chip" data-ed="text-size" data-value="${t.id}" `
         + `aria-pressed="${(obj.size ?? 3) === t.id}">${esc(t.label)}</button>`).join('');
-      const swatches = LINE_COLORS.map((c) =>
-        `<button type="button" class="swatch" style="background:${c.id}" data-ed="color" data-value="${c.id}" `
-        + `aria-pressed="${(obj.color || '#1D1D1F') === c.id}" title="${esc(c.label)}" aria-label="${esc(c.label)}"></button>`).join('');
       html += field('Text', `<textarea class="input textarea" rows="3" data-prop="text">${esc(obj.text)}</textarea>`)
             + `<div class="field"><span class="field__label">Größe</span><div class="chips chips--wrap">${sizes}</div></div>`
             + `<label class="check-row"><input type="checkbox" data-prop="box"${obj.box ? ' checked' : ''}><span>Weißer Kasten</span></label>`
             + `<div class="field"><span class="field__label">Farbe</span><div class="swatches">${swatches}</div></div>`;
     }
     if (obj.type === 'ink') {
-      const swatches = LINE_COLORS.map((c) =>
-        `<button type="button" class="swatch" style="background:${c.id}" data-ed="color" data-value="${c.id}" `
-        + `aria-pressed="${(obj.color || '#1D1D1F') === c.id}" title="${esc(c.label)}" aria-label="${esc(c.label)}"></button>`).join('');
       html += `<div class="field"><span class="field__label">Farbe</span><div class="swatches">${swatches}</div></div>`
             + `<div class="field"><span class="field__label">In saubere Linie umwandeln</span>`
             + `<div class="convert">${convertButtons(suggestStyle(obj.points, step().surface, ctx.s))}</div>`
@@ -670,7 +771,9 @@ export async function mountEditor(root, drillId) {
 
   function setTool(tool) {
     state.tool = tool;
+    state.crossFor = null;
     renderChrome();
+    renderCross();
   }
 
   function deleteSelected() {
@@ -794,6 +897,9 @@ export async function mountEditor(root, drillId) {
     location.hash = '#/drills';
   }
 
+  const exportPdf = (print = false) =>
+    openPdfExport({ doc: drillDoc(state.drill), fileName: `Drill ${state.drill.name || ''}`, print });
+
   function leave() {
     location.hash = '#/drills';
   }
@@ -821,6 +927,74 @@ export async function mountEditor(root, drillId) {
   }
 
   function createFromTool(toolKind, toolArg, x, y) {
+    const obj = createObject(toolKind, toolArg, x, y);
+    const color = state.colors[objColorKey(obj)];
+    if (color) obj.color = color;
+    return obj;
+  }
+
+  /** Mini-Bande von a Richtung b, immer aus ganzen Teilen (2,5 m). Fast waagrecht/senkrecht rastet ein; Enden bleiben auf der Fläche. */
+  function setBoard(obj, a, b) {
+    let [cx, cy, cw, ch] = ctx.crop;
+    if (step().surface !== 'goalfront') { // Tor-Frontansicht hat eigene Koordinaten
+      const [right, bottom] = [Math.min(RINK.length, cx + cw), Math.min(RINK.width, cy + ch)];
+      [cx, cy] = [Math.max(0, cx), Math.max(0, cy)];
+      [cw, ch] = [right - cx, bottom - cy];
+    }
+    let end = snap(b);
+    const deg = (Math.atan2(end[1] - a[1], end[0] - a[0]) * 180) / Math.PI;
+    const right = Math.round(deg / 90) * 90;
+    if (Math.abs(deg - right) < 5) end = right % 180 ? [a[0], end[1]] : [end[0], a[1]];
+    end = [Math.min(cx + cw, Math.max(cx, end[0])), Math.min(cy + ch, Math.max(cy, end[1]))];
+    const drawn = dist(a, end);
+    if (drawn < 1) return;
+    const dir = [(end[0] - a[0]) / drawn, (end[1] - a[1]) / drawn];
+    // Mitte so verschieben, dass beide Enden auf der Fläche liegen; passt es gar nicht, ein Teil weniger
+    const fit = (mid, half, min, size) => Math.min(min + size - half, Math.max(min + half, mid));
+    let n = Math.max(1, Math.round(drawn / BOARD_PIECE));
+    const over = (k) => Math.abs(dir[0]) * k * BOARD_PIECE > cw + 0.01 || Math.abs(dir[1]) * k * BOARD_PIECE > ch + 0.01;
+    while (n > 1 && over(n)) n -= 1;
+    const len = n * BOARD_PIECE;
+    const r2 = (v) => Math.round(v * 100) / 100;
+    obj.len = len;
+    obj.x = r2(fit(a[0] + (dir[0] * len) / 2, (Math.abs(dir[0]) * len) / 2, cx, cw));
+    obj.y = r2(fit(a[1] + (dir[1] * len) / 2, (Math.abs(dir[1]) * len) / 2, cy, ch));
+    obj.rot = (r2((Math.atan2(end[1] - a[1], end[0] - a[0]) * 180) / Math.PI) + 360) % 360;
+  }
+
+  // Stillhalten beim Zeichnen: Der Strich wird gerade, das Ende folgt danach weiter dem Zeiger
+  function watchHold(drag, event) {
+    if (drag.straight) return;
+    const at = [event.clientX, event.clientY];
+    if (drag.holdAt && Math.hypot(at[0] - drag.holdAt[0], at[1] - drag.holdAt[1]) < HOLD_PX) return;
+    drag.holdAt = at;
+    clearTimeout(drag.holdTimer);
+    drag.holdTimer = setTimeout(() => {
+      if (state.drag !== drag || polylineLength(drag.points) < 0.8 * ctx.s) return;
+      drag.straight = true;
+      if (drag.kind === 'ink') {
+        // gleichmäßige Strichstärke statt der Druckspitzen
+        const mean = drag.points.reduce((sum, q) => sum + q[2], 0) / drag.points.length;
+        drag.points = [drag.points[0], drag.points[drag.points.length - 1]].map(([x, y]) => [x, y, mean]);
+      } else {
+        drag.points = [drag.points[0], drag.points[drag.points.length - 1]];
+      }
+      renderStroke(drag);
+    }, HOLD_MS);
+  }
+  function renderStroke(drag) {
+    if (drag.kind === 'ink') {
+      layer('preview').innerHTML = inkMarkup({ points: drag.points, color: toolColor('pen') }, ctx);
+      return;
+    }
+    const preview = {
+      type: 'line', style: drag.style, color: toolColor(colorKey('line', drag.style)),
+      points: drag.straight ? drag.points : simplify(drag.points, 0.06 * ctx.s),
+    };
+    layer('preview').innerHTML = lineMarkup(preview, ctx);
+  }
+
+  function createObject(toolKind, toolArg, x, y) {
     switch (toolKind) {
       case 'object': return newObject(toolArg, null, x, y);
       case 'shooter': {
@@ -899,6 +1073,7 @@ export async function mountEditor(root, drillId) {
       state.drag = {
         kind: hit.dataset.handle, id: hit.dataset.for, index: Number(hit.dataset.index), before,
       };
+      if (state.drag.kind === 'board') state.drag.start = boardEnds(findObj(state.drag.id))[1 - state.drag.index];
     } else if (freehand) {
       state.drag = { kind: 'ink', points: [inkPoint(event)], before, startHit: hit?.dataset.id ?? null };
     } else if (hit && toolKind !== 'line') {
@@ -913,6 +1088,7 @@ export async function mountEditor(root, drillId) {
       }
       lastTap.id = obj.id;
       lastTap.at = now;
+      state.crossFor = obj.id;
       select(obj.id);
       startMove(obj, p, before);
     } else if (toolKind === 'select') {
@@ -925,7 +1101,8 @@ export async function mountEditor(root, drillId) {
       state.selectedId = obj.id;
       renderObjects();
       renderSelection();
-      startMove(obj, [x, y], before);
+      if (obj.type === 'miniboard') state.drag = { kind: 'new-board', id: obj.id, start: [x, y], before };
+      else startMove(obj, [x, y], before);
       state.drag.created = true;
     } else if (toolKind === 'line') {
       state.drag = {
@@ -947,6 +1124,14 @@ export async function mountEditor(root, drillId) {
     event.preventDefault();
     const events = event.getCoalescedEvents?.() ?? [event];
 
+    if (drag.kind === 'ink' || drag.kind === 'draw') watchHold(drag, event);
+    if (drag.straight) {
+      const [x, y] = toRink(event);
+      const last = drag.points[1];
+      drag.points[1] = [x, y, ...last.slice(2)];
+      renderStroke(drag);
+      return;
+    }
     if (drag.kind === 'ink') {
       for (const e of events.length ? events : [event]) {
         const q = inkPoint(e);
@@ -954,7 +1139,7 @@ export async function mountEditor(root, drillId) {
         if (dist(q, last) > 0.04 * ctx.s) drag.points.push(q);
         else if (q[2] > last[2]) last[2] = q[2];
       }
-      layer('preview').innerHTML = inkMarkup({ points: drag.points, color: state.inkColor }, ctx);
+      renderStroke(drag);
       return;
     }
 
@@ -963,8 +1148,7 @@ export async function mountEditor(root, drillId) {
         const p = toRink(e);
         if (dist(p, drag.points[drag.points.length - 1]) > 0.06) drag.points.push(p);
       }
-      const preview = { type: 'line', style: drag.style, color: '#1D1D1F', points: simplify(drag.points, 0.06 * ctx.s) };
-      layer('preview').innerHTML = lineMarkup(preview, ctx);
+      renderStroke(drag);
       return;
     }
 
@@ -987,6 +1171,8 @@ export async function mountEditor(root, drillId) {
       } else {
         [obj.x, obj.y] = snap([drag.orig.x + dx, drag.orig.y + dy]);
       }
+    } else if (drag.kind === 'board' || drag.kind === 'new-board') {
+      setBoard(obj, drag.start, p);
     } else if (drag.kind === 'point') {
       obj.points[drag.index] = snap(p);
     } else if (drag.kind === 'rotate') {
@@ -1004,6 +1190,7 @@ export async function mountEditor(root, drillId) {
     const length = drag.points.reduce((sum, p, i) => (i ? sum + dist(drag.points[i - 1], p) : 0), 0);
     if (length < 0.8 * ctx.s || points.length < 2) {
       // nur angetippt: vorhandenes Element auswählen
+      state.crossFor = drag.startHit;
       select(drag.startHit);
       return;
     }
@@ -1012,6 +1199,7 @@ export async function mountEditor(root, drillId) {
       points[points.length - 1] = snap(points[points.length - 1]);
     }
     const line = newObject('line', drag.style);
+    line.color = toolColor(colorKey('line', drag.style));
     line.points = points.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
     step().objects.push(line);
     state.selectedId = line.id;
@@ -1027,12 +1215,13 @@ export async function mountEditor(root, drillId) {
     layer('preview').innerHTML = '';
     if (polylineLength(drag.points) < 0.5 * ctx.s) {
       // nur angetippt
+      state.crossFor = drag.startHit;
       select(drag.startHit);
       return;
     }
     const r2 = (v) => Math.round(v * 100) / 100;
     const ink = {
-      id: uid(), type: 'ink', color: state.inkColor, points: drag.points.map(([x, y, pr]) => [r2(x), r2(y), r2(pr)]),
+      id: uid(), type: 'ink', color: toolColor('pen'), points: drag.points.map(([x, y, pr]) => [r2(x), r2(y), r2(pr)]),
     };
     step().objects.push(ink);
     state.selectedId = ink.id;
@@ -1044,6 +1233,7 @@ export async function mountEditor(root, drillId) {
     const drag = state.drag;
     if (!drag || event.pointerId !== drag.pointerId) return;
     state.drag = null;
+    clearTimeout(drag.holdTimer);
     if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
     if (drag.kind === 'draw') {
       finishDraw(drag);
@@ -1068,6 +1258,7 @@ export async function mountEditor(root, drillId) {
     if (!drag || event.pointerId !== drag.pointerId) return;
     state.drag = null;
     layer('preview').innerHTML = '';
+    clearTimeout(drag.holdTimer);
     if (drag.kind !== 'draw' && drag.kind !== 'ink') restore(drag.before);
   }
 
@@ -1096,12 +1287,16 @@ export async function mountEditor(root, drillId) {
   svg.addEventListener('pointermove', onPointerMove);
   svg.addEventListener('pointerup', onPointerUp);
   svg.addEventListener('pointercancel', onPointerCancel);
+  svg.addEventListener('pointerup', renderCross);
+  svg.addEventListener('pointercancel', renderCross);
+  const stageObserver = new ResizeObserver(() => { if (ctx) renderCross(); });
+  stageObserver.observe(svg);
   svg.addEventListener('contextmenu', (event) => event.preventDefault());
 
 
   // ── Buttons, Felder, Tastatur ────────────────────────────────────────
   host.addEventListener('click', (event) => {
-    const toolBtn = event.target.closest('[data-tool]');
+    const toolBtn = event.target.closest('button[data-tool]');
     if (toolBtn) { setTool(toolBtn.dataset.tool); return; }
     const btn = event.target.closest('[data-ed]');
     if (!btn || btn.disabled) return;
@@ -1112,7 +1307,8 @@ export async function mountEditor(root, drillId) {
       case 'bg-add': pickBackground(); break;
       case 'bg-remove': mutate(() => { delete step().background; }); break;
       case 'share': shareDrill(state.drill); break;
-      case 'pdf': openPdfExport({ doc: drillDoc(state.drill), fileName: `Drill ${state.drill.name || ''}` }); break;
+      case 'pdf': exportPdf(); break;
+      case 'print': exportPdf(true); break;
       case 'undo': undo(); break;
       case 'redo': redo(); break;
       case 'delete-drill': deleteDrill(); break;
@@ -1185,10 +1381,10 @@ export async function mountEditor(root, drillId) {
       }
       case 'color': {
         const obj = selected();
-        if (obj?.type === 'ink') state.inkColor = btn.dataset.value;
         if (obj) mutate(() => { obj.color = btn.dataset.value; });
         break;
       }
+      case 'tool-color': pickToolColor(btn.dataset.value); break;
       default: break;
     }
   });
@@ -1228,7 +1424,7 @@ export async function mountEditor(root, drillId) {
       case 'style': mutate(() => { obj.style = el.value; }); break;
       case 'kind': mutate(() => { obj.kind = el.value; }); break;
       case 'n': mutate(() => { obj.n = Math.round(number(1, 99)); }); break;
-      case 'len': mutate(() => { obj.len = number(1, 4); }); break;
+      case 'len': mutate(() => { obj.len = number(1, BOARD_MAX); }); break;
       case 'text': {
         const text = el.value.replace(/\s+$/, '');
         if (text) mutate(() => { obj.text = text; });
@@ -1270,6 +1466,7 @@ export async function mountEditor(root, drillId) {
       if (event.shiftKey) saveAs(); else save();
       return;
     }
+    if (mod && key === 'p') { event.preventDefault(); exportPdf(true); return; }
     if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const nudgeBy = state.grid ? gridStep(ctx.s) : 0.25;
     if (mod && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
@@ -1345,6 +1542,7 @@ export async function mountEditor(root, drillId) {
   return () => {
     document.removeEventListener('keydown', onKeyDown);
     document.removeEventListener('pointerdown', onOutside);
+    stageObserver.disconnect();
     session.dispose();
   };
 }

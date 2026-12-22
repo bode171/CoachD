@@ -81,6 +81,14 @@
   user-select: none;
   -webkit-user-select: none;
 }
+.tools__colors { display: flex; justify-content: space-between; margin: 10px 4px 0; }
+.tools__colors .swatch { width: 32px; height: 32px; }
+.tools__colors .swatch:disabled { opacity: 0.3; cursor: default; }
+@media (pointer: coarse) {
+  .tools__colors { margin: 14px 0 4px; }
+  .tools__colors .swatch { position: relative; }
+  .tools__colors .swatch::after { content: ''; position: absolute; inset: -8px -6px; } /* Tippfläche 44 px */
+}
 .tools__title { font-size: var(--fs-caption); font-weight: 600; color: var(--text-3); margin: 16px 4px 8px; }
 .tools__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .tools__list { display: flex; flex-direction: column; gap: 2px; }
@@ -286,6 +294,19 @@
 .canvas:not([data-tool="select"]) { cursor: crosshair; }
 .canvas[data-tool="select"] .obj { cursor: move; }
 .canvas .handle { cursor: grab; }
+
+/* Lösch-Kreuz direkt am ausgewählten Element (Position setzt editor.js) */
+.delete-cross {
+  position: absolute; z-index: 2; display: grid; place-items: center; width: 26px; height: 26px; margin: -13px 0 0 -13px; padding: 0;
+  border: 2px solid var(--on-accent); border-radius: 50%; background: var(--danger); color: var(--on-accent);
+  box-shadow: var(--shadow-float); cursor: pointer; touch-action: manipulation;
+}
+.delete-cross:hover { background: var(--danger-hover); }
+.delete-cross[hidden] { display: none; }
+@media (pointer: coarse) {
+  .delete-cross { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
+  .delete-cross::after { content: ''; position: absolute; inset: -9px; } /* Tippfläche 44 px */
+}
 
 /* Freihand: Umwandeln-Leiste auf der Bühne (gut erreichbar auf dem iPad) */
 .convert-bar {
@@ -500,6 +521,7 @@ select.input { cursor: pointer; }
 :root[data-theme="dark"] .tools__grid .tool { background: var(--ice-tile); border-color: transparent; }
 :root[data-theme="dark"] .tools__grid .tool:hover { background: var(--ice-tile-hover); }
 :root[data-theme="dark"] .tools__grid .tool[aria-pressed="true"] { background: var(--ice-tile-hover); box-shadow: 0 0 0 2px var(--accent-light); }
+:root[data-theme="dark"] .swatch { border-color: var(--text-2); } /* Schwarz bleibt sichtbar */
 :root[data-theme="dark"] .tool__svg--line [stroke="#1D1D1F"] { stroke: var(--text); }
 :root[data-theme="dark"] .tool__svg--line [fill="#1D1D1F"] { fill: var(--text); }
 :root[data-theme="dark"] .tool__svg--line [fill="#FFFFFF"] { fill: var(--bg-sidebar); }

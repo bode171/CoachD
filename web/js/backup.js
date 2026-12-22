@@ -1,20 +1,21 @@
 // Sicherung: alle Drills, Plans, Tags, Tag-Gruppen und Teams in einer .coachd-Datei.
 // Gespeichert wird, wo du willst: Windows mit „Speichern unter“, iPad über „In Dateien sichern“.
 // Wiederherstellen: ergänzen (Neueres gewinnt) oder alles durch die Sicherung ersetzen.
-// Lizenz und Einstellungen sind nicht in der Sicherung.
+// Auch das Branding (Überschrift, Logo) ist dabei. Lizenz und übrige Einstellungen nicht.
 
 import * as store from './store.js';
 import * as tax from './taxonomy.js';
 import { upgradeDrill } from './drill/model.js';
 import { confirmDialog, esc, formDialog, toast } from './ui.js';
 import { VERSION } from './version.js';
-import { ExchangeError, decodeFile, deliverFile, encodeFile } from './exchange.js';
+import { ExchangeError, decodeFile, encodeFile } from './exchange.js';
+import { isIos, saveFile } from './save-file.js';
 import { requireEdit } from './license.js';
+import { branding, hasBranding, setBranding } from './branding.js';
 
 export const BACKUP_EXTENSION = 'coachd';
 export const isBackupFile = (name) => String(name).toLowerCase().endsWith(`.${BACKUP_EXTENSION}`);
 
-const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -30,36 +31,18 @@ export async function backupFile() {
   const [drills, plans, tags, tagGroups, teams] = await Promise.all(
     [store.drills, store.plans, store.tags, store.tagGroups, store.teams].map((c) => c.all()));
   const payload = { format: 'coachd', kind: 'backup', version: 1, app: VERSION, exportedAt: new Date().toISOString(),
-    drills, plans, tags, tagGroups, teams };
+    drills, plans, tags, tagGroups, teams, branding: branding() };
   const file = new File([await encodeFile(payload)], `CoachD-Sicherung ${today()}.${BACKUP_EXTENSION}`, { type: 'application/octet-stream' });
   return { file, drills: drills.length, plans: plans.length };
-}
-
-/** Windows/Chromium: „Speichern unter“ mit Ordnerwahl. iPad: Teilen-Menü („In Dateien sichern“). */
-async function saveWithChoice(file) {
-  if (typeof window.showSaveFilePicker === 'function' && !isIos()) {
-    try {
-      const handle = await window.showSaveFilePicker({
-        suggestedName: file.name,
-        types: [{ description: 'CoachD-Sicherung', accept: { 'application/octet-stream': [`.${BACKUP_EXTENSION}`] } }],
-      });
-      const writable = await handle.createWritable();
-      await writable.write(file);
-      await writable.close();
-      return 'saved';
-    } catch (err) {
-      if (err?.name === 'AbortError') return 'cancelled';
-      console.warn('Speichern unter nicht möglich, nutze Download', err);
-    }
-  }
-  return deliverFile(file);
 }
 
 /** Sicherung erstellen – geht auch ohne Lizenz (deine Daten gehören dir). */
 export async function createBackup() {
   try {
     const { file, drills, plans } = await backupFile();
-    const result = await saveWithChoice(file);
+    const result = await saveFile(file.name, () => file, {
+      kind: 'backup', description: 'CoachD-Sicherung', accept: { 'application/octet-stream': [`.${BACKUP_EXTENSION}`] },
+    });
     if (result === 'cancelled') return false;
     await store.meta.set('lastBackup', new Date().toISOString());
     toast(`Sicherung erstellt: ${plural(drills, 'Drill', 'Drills')}, ${plural(plans, 'Plan', 'Plans')}`);
@@ -89,11 +72,13 @@ async function replaceAll(b) {
   await store.teams.putAll(b.teams ?? []);
   await store.drills.putAll((b.drills ?? []).map(upgradeDrill));
   await store.plans.putAll(b.plans ?? []);
+  if (b.branding) await setBranding(b.branding); // ältere Sicherungen haben keins
   return { drills: b.drills?.length ?? 0, plans: b.plans?.length ?? 0 };
 }
 
 /** Fehlendes ergänzen; gibt es einen Eintrag schon, gewinnt der neuere Stand. Tags mit gleichem Namen werden zusammengelegt. */
 async function mergeInto(b) {
+  if (b.branding && !hasBranding()) await setBranding(b.branding);
   const cur = await tax.load();
   const groupMap = new Map();
   const newGroups = [];

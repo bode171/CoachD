@@ -1,7 +1,7 @@
 // Service Worker: macht CoachD auf dem iPad komplett offline nutzbar.
 // Bei jeder neuen Version CACHE erhöhen und neue Dateien in FILES eintragen.
 
-const CACHE = 'coachd-1.3.0';
+const CACHE = 'coachd-1.4.0';
 
 const FILES = [
   './',
@@ -14,6 +14,9 @@ const FILES = [
   './css/pdf.css',
   './js/main.js',
   './js/pages.js',
+  './js/save-file.js',
+  './js/branding.js',
+  './js/branding-form.js',
   './js/theme.js',
   './js/library-page.js',
   './js/tags-page.js',

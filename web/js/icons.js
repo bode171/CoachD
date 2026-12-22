@@ -29,6 +29,7 @@ const PATHS = {
   'chevron-left': '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
   'chevron-down': '<path d="M6.5 9.5 12 15l5.5-5.5"/>',
   grid: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9.17h17M3.5 14.83h17M9.17 3.5v17M14.83 3.5v17"/>',
+  print: '<path d="M7 8.5v-5h10v5"/><path d="M7 16.5H5.5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H17"/><path d="M7 13.5h10v7H7z"/>',
   pdf: '<path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="M9 12.5h6M9 16h4"/>',
   copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/>'
       + '<path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/>',

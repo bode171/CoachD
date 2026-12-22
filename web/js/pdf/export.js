@@ -1,7 +1,10 @@
-// PDF-Export: Vorschau aller Seiten, Layout umstellen, dann sichern oder teilen
+// PDF-Export: Vorschau aller Seiten, Layout umstellen, dann drucken, sichern oder teilen
 // (iPad: Teilen-Menü mit Drucken/AirPrint, „In Dateien sichern“, Mail …).
 
+import { brandingFields, mountBranding } from '../branding-form.js';
 import { icon } from '../icons.js';
+import { canEdit } from '../license.js';
+import { canShareFile, isIos, saveFile, shareFile } from '../save-file.js';
 import { esc, toast } from '../ui.js';
 import { LOGO_SRC, autoPerPage, buildPages } from './layout.js';
 import { svgToPdf } from './svg-to-pdf.js';
@@ -63,14 +66,15 @@ async function jpegFromUrl(url) {
 export async function pagesToPdf(sheets, title) {
   const pdf = new PdfWriter({ title });
   const images = new Map();
-  try {
+  const hrefs = new Set(sheets.flatMap((s) => [...s.querySelectorAll('image')].map((i) => i.getAttribute('href'))));
+  if (hrefs.has(LOGO_SRC)) try {
     const logo = await logoJpeg();
     images.set(LOGO_SRC, pdf.addJpeg(logo.bytes, logo.width, logo.height));
   } catch (err) {
     console.warn('Logo fehlt im PDF', err);
   }
-  // Hintergrundbilder der Drills (Data-URLs) als JPEG einbinden
-  for (const href of new Set(sheets.flatMap((s) => [...s.querySelectorAll('image')].map((i) => i.getAttribute('href'))))) {
+  // Hintergrundbilder der Drills und eigenes Logo (Data-URLs) als JPEG einbinden
+  for (const href of hrefs) {
     if (!href?.startsWith('data:image/') || images.has(href)) continue;
     try {
       const img = await jpegFromUrl(href);
@@ -93,11 +97,12 @@ const LAYOUTS = [['auto', 'Automatisch'], ['1', '1 pro Seite'], ['2', '2 pro Sei
 /**
  * doc: Inhalt aus planDoc/drillDoc; fileName ohne Endung.
  * allowLayout: Auswahl 1/2/3 pro Seite anbieten (bei Plans).
+ * print: über das Drucken-Symbol geöffnet – „Drucken“ ist dann der Haupt-Knopf.
  */
-export function openPdfExport({ doc, fileName, allowLayout = false, onClose = null, title = 'PDF-Export' }) {
+export function openPdfExport({ doc, fileName, allowLayout = false, onClose = null, print = false, title = print ? 'Drucken' : 'PDF-Export' }) {
   let layout = 'auto';
-  const canShare = typeof navigator.canShare === 'function'
-    && navigator.canShare({ files: [new File([''], 'test.pdf', { type: 'application/pdf' })] });
+  // Auf dem iPad ist „Sichern“ schon das Teilen-Menü
+  const canShare = !isIos() && canShareFile(new File([''], 'test.pdf', { type: 'application/pdf' }));
 
   const overlay = document.createElement('div');
   overlay.className = 'dialog-backdrop pdf-export';
@@ -110,11 +115,15 @@ export function openPdfExport({ doc, fileName, allowLayout = false, onClose = nu
       <div class="pdf-export__actions">
         <button type="button" class="btn btn--secondary" data-pdf="close">Schließen</button>
         ${canShare ? `<button type="button" class="btn btn--secondary" data-pdf="share">${icon('share', 16)}<span>Teilen …</span></button>` : ''}
-        <button type="button" class="btn btn--primary" data-pdf="save">${icon('pdf', 16)}<span>PDF sichern</span></button>
+        <button type="button" class="btn btn--${print ? 'primary' : 'secondary'}" data-pdf="print">${icon('print', 16)}<span>Drucken …</span></button>
+        <button type="button" class="btn btn--${print ? 'secondary' : 'primary'}" data-pdf="save">${icon('pdf', 16)}<span>${isIos() ? 'Sichern / Teilen …' : 'PDF sichern …'}</span></button>
       </div>
     </header>
+    ${canEdit() ? `<section class="pdf-export__branding" aria-label="Branding"><h3 class="pdf-export__branding-title">Dein Branding</h3>${brandingFields()}</section>` : ''}
     <div class="pdf-export__pages" data-pdf="pages"></div>
   </div>`;
+  const pageStyle = document.createElement('style');
+  overlay.prepend(pageStyle);
   document.body.append(overlay);
   const pagesEl = overlay.querySelector('[data-pdf="pages"]');
   const infoEl = overlay.querySelector('[data-pdf="info"]');
@@ -123,49 +132,61 @@ export function openPdfExport({ doc, fileName, allowLayout = false, onClose = nu
     const perPage = layout === 'auto' ? autoPerPage(doc.blocks.length) : Number(layout);
     const pages = buildPages(doc, perPage);
     pagesEl.innerHTML = pages.map((p) => `<div class="pdf-sheet${p.width > p.height ? ' is-landscape' : ''}">${p.svg}</div>`).join('');
+    const landscape = pages.filter((p) => p.width > p.height).length;
+    pageStyle.textContent = `@page { size: A4 ${landscape === pages.length ? 'landscape' : 'portrait'}; margin: 0; }`;
+    overlay.classList.toggle('is-print-mixed', landscape > 0 && landscape < pages.length);
     const auto = layout === 'auto' && allowLayout ? ` (${perPage} pro Seite)` : '';
     infoEl.textContent = `DIN A4 · ${pages.length} ${pages.length === 1 ? 'Seite' : 'Seiten'}${auto}`;
   }
 
+  let brandTimer = null;
+  /** Ausstehende Branding-Änderung sofort zeichnen, Scroll-Position behalten. */
+  function refresh() {
+    clearTimeout(brandTimer);
+    brandTimer = null;
+    const top = pagesEl.scrollTop;
+    render();
+    pagesEl.scrollTop = top;
+  }
+
   let busy = false;
+  const pdfName = `${safeName(fileName)}.pdf`;
   async function makeFile() {
     const sheets = [...pagesEl.querySelectorAll('svg.pdf-page')];
     const blob = await pagesToPdf(sheets, doc.title);
-    return new File([blob], `${safeName(fileName)}.pdf`, { type: 'application/pdf' });
+    return new File([blob], pdfName, { type: 'application/pdf' });
   }
   async function run(kind) {
     if (busy) return;
     busy = true;
+    if (brandTimer) refresh();
     overlay.classList.add('is-busy');
     try {
-      const file = await makeFile();
-      if (kind === 'share') {
-        try {
-          await navigator.share({ files: [file], title: doc.title });
-        } catch (err) {
-          if (err?.name !== 'AbortError') throw err;
-        }
-      } else {
-        const url = URL.createObjectURL(file);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = file.name;
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        toast(`„${file.name}“ gesichert`);
-      }
+      if (kind === 'print') await printPages();
+      else if (kind === 'share') await shareFile(await makeFile());
+      else await saveFile(pdfName, makeFile, { kind: 'pdf', description: 'PDF', accept: { 'application/pdf': ['.pdf'] } });
     } catch (err) {
       console.error(err);
-      toast('Das PDF konnte nicht erstellt werden.');
+      toast(kind === 'print' ? 'Drucken ist nicht möglich.' : 'Das PDF konnte nicht gesichert werden.');
     } finally {
       busy = false;
       overlay.classList.remove('is-busy');
     }
   }
 
+  /** Windows: Druckfenster mit genau diesen Seiten. iPad: Teilen-Menü, dort „Drucken“ (AirPrint). */
+  async function printPages() {
+    if (isIos()) { await shareFile(await makeFile()); return; }
+    await Promise.all([...pagesEl.querySelectorAll('image')].map(async (el) => {
+      const img = new Image();
+      img.src = el.getAttribute('href');
+      await img.decode().catch(() => {});
+    }));
+    window.print();
+  }
+
   const close = () => {
+    clearTimeout(brandTimer);
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
     onClose?.();
@@ -185,11 +206,19 @@ export function openPdfExport({ doc, fileName, allowLayout = false, onClose = nu
     const btn = event.target.closest('[data-pdf]');
     if (!btn) return;
     if (btn.dataset.pdf === 'close') close();
-    else if (btn.dataset.pdf === 'save') run('save');
-    else if (btn.dataset.pdf === 'share') run('share');
+    else run(btn.dataset.pdf);
   });
 
   render();
-  overlay.querySelector('[data-pdf="save"]').focus();
+  if (canEdit()) {
+    // Beim Tippen erst nach einer kurzen Pause neu zeichnen (lange Pläne)
+    let first = true;
+    mountBranding(overlay, () => {
+      if (first) { first = false; return; }
+      clearTimeout(brandTimer);
+      brandTimer = setTimeout(refresh, 150);
+    });
+  }
+  overlay.querySelector(`[data-pdf="${print ? 'print' : 'save'}"]`).focus();
   return { close, overlay };
 }

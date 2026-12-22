@@ -139,3 +139,5 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 **Version 1.2.0:** Textfelder im Drill (5 Größen, wahlweise mit weißem Kasten, Doppeltippen zum Bearbeiten); Backwards schmäler und neu „Backwards mit Puck“ (C-Cuts mit Punktreihe); Mehrfachauswahl in der Drill-Bibliothek, um vielen Drills auf einmal Tags zuzuweisen oder zu entfernen.
 
 **Version 1.3.0:** Plan-Editor: große Vorschau der Drills in der Liste (Maus darüber, auf dem iPad antippen, dort mit „Zum Plan hinzufügen“) und ein verschiebbarer Balken zwischen Plan und Drill-Liste; die Breite wird gemerkt.
+
+**Version 1.4.0:** Zeichnen in Schwarz, Blau, Rot und Grün (auch Spieler); F und D ohne Nummer; Mini-Banden (Teile von 2,5 m) in einem Zug beliebig lang ziehen, voll in dunklem Orange-Rot; Reifen mit Profil; eigenes Branding (Überschrift, Logo) für PDF und Druck, direkt im PDF-/Druckfenster mit großer Vorschau; Lösch-Kreuz direkt am ausgewählten Element; Freihand und Linien werden beim Stillhalten gerade; „Speichern unter“ für PDF, Drills und Plans (merkt sich den Ordner); Drucken-Symbol.

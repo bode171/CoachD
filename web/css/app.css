@@ -430,3 +430,8 @@ h1, h2, h3, p { margin: 0; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; flex-wrap: wrap; }
 .setting-row__label { font-weight: 600; }
 .setting-row__hint { margin-top: 2px; font-size: 13px; color: var(--text-2); max-width: 440px; }
+.branding { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px 16px; }
+.branding .field { flex: 1 1 260px; margin-bottom: 0; }
+.branding [hidden] { display: none; }
+.branding__preview { margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius-s); overflow: hidden; }
+.branding__preview svg { display: block; width: 100%; height: auto; }

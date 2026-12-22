@@ -14,6 +14,7 @@ import { importCoachThemPdf } from './coachthem-import.js';
 import { isPdfFile } from './coachthem.js';
 import { PdfError } from './pdf/reader.js';
 import { requireEdit } from './license.js';
+import { isIos, saveFile } from './save-file.js';
 import { BACKUP_EXTENSION, isBackupFile, restoreBackup } from './backup.js';
 
 const MAGIC = 'COACHD';
@@ -113,28 +114,13 @@ export async function planFile(plan) {
   return new File([await encodeFile(payload)], `${safeName(name)}.plan`, { type: 'application/octet-stream' });
 }
 
-/** iPad: Teilen-Menü (WhatsApp, Mail, AirDrop, Dateien). Sonst: Datei sichern (Downloads). */
-export async function deliverFile(file) {
-  if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: file.name });
-      return 'shared';
-    } catch (err) {
-      if (err?.name === 'AbortError') return 'cancelled';
-      console.warn('Teilen nicht möglich, sichere stattdessen', err);
-    }
-  }
-  const url = URL.createObjectURL(file);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = file.name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  toast(`„${file.name}“ gesichert`);
-  return 'saved';
-}
+/** iPad: Teilen-Menü (WhatsApp, Mail, AirDrop, Dateien). Windows: „Speichern unter“. */
+const deliverFile = (file) => {
+  const ext = file.name.slice(file.name.lastIndexOf('.') + 1);
+  return saveFile(file.name, () => file, {
+    kind: 'exchange', description: ext === 'plan' ? 'CoachD Plan' : 'CoachD Drill', accept: { 'application/octet-stream': [`.${ext}`] },
+  });
+};
 
 export async function shareDrill(drill) {
   try { await deliverFile(await drillFile(drill)); } catch (err) { console.error(err); toast('Die Datei konnte nicht erstellt werden.'); }
@@ -337,7 +323,6 @@ export async function importFiles(files) {
   }
 }
 
-const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 /** Dateiauswahl öffnen (iPad: Dateien-App). */
 export function pickAndImport() {

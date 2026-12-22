@@ -5,6 +5,7 @@ import { surfaceLabel } from '../drill/model.js';
 import { stepSvg } from '../drill/render.js';
 import { surfaceView } from '../drill/rink.js';
 import { addMinutes, totalMinutes } from '../plan/model.js';
+import { branding } from '../branding.js';
 import { esc } from '../ui.js';
 
 export const A4 = { short: 595.28, long: 841.89 };
@@ -14,6 +15,8 @@ const LOGO_RATIO = 1440 / 810;
 export const PDF_FONT = 'Helvetica, Arial, sans-serif';
 const MARGIN = 28;
 const HEADER_H = 50;
+const HEADING_H = 14; // Zeile für die eigene Überschrift (Branding)
+const headerHeight = () => HEADER_H + (branding().heading.trim() ? HEADING_H : 0);
 const FOOTER_H = 18;
 const C = { text: '#1D1D1F', gray: '#6E6E73', light: '#86868B', accent: '#0A64D6', line: '#D2D2D7', soft: '#F5F5F7' };
 const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -176,14 +179,33 @@ function formatDate(iso) {
 }
 
 function header(doc, W) {
-  const logoH = 30;
-  const logoW = logoH * LOGO_RATIO;
-  const tx = MARGIN + logoW + 12;
-  let svg = `<image href="${LOGO_SRC}" x="${MARGIN - 4}" y="${MARGIN - 6}" width="${r(logoW)}" height="${logoH}"/>`;
-  svg += textEl(tx, MARGIN + 9, fitWidth(doc.title || 'Ohne Namen', 16, true, W - tx - MARGIN), { size: 16, bold: true });
-  if (doc.subtitle) svg += textEl(tx, MARGIN + 23, fitWidth(doc.subtitle, 9, false, W - tx - MARGIN), { size: 9, color: C.gray });
-  svg += `<line x1="${MARGIN}" y1="${MARGIN + HEADER_H - 16}" x2="${r(W - MARGIN)}" y2="${MARGIN + HEADER_H - 16}" stroke="${C.line}" stroke-width="0.6"/>`;
+  const { heading, logo } = branding();
+  const extra = headerHeight() - HEADER_H;
+  let svg;
+  let tx;
+  if (logo) {
+    // Eigenes Logo: so groß wie möglich in die Kopfzeile, links bündig
+    const k = Math.min(130 / logo.w, (34 + extra) / logo.h);
+    const top = MARGIN - 7 + (34 + extra - logo.h * k) / 2;
+    svg = `<image href="${logo.src}" x="${MARGIN}" y="${r(top)}" width="${r(logo.w * k)}" height="${r(logo.h * k)}"/>`;
+    tx = MARGIN + logo.w * k + 12;
+  } else {
+    const logoH = 30;
+    const logoW = logoH * LOGO_RATIO;
+    svg = `<image href="${LOGO_SRC}" x="${MARGIN - 4}" y="${r(MARGIN - 6 + extra / 2)}" width="${r(logoW)}" height="${logoH}"/>`;
+    tx = MARGIN + logoW + 12;
+  }
+  if (extra) svg += textEl(tx, MARGIN + 4, fitWidth(heading.trim(), 11, true, W - tx - MARGIN), { size: 11, bold: true, color: C.accent });
+  svg += textEl(tx, MARGIN + 9 + extra, fitWidth(doc.title || 'Ohne Namen', 16, true, W - tx - MARGIN), { size: 16, bold: true });
+  if (doc.subtitle) svg += textEl(tx, MARGIN + 23 + extra, fitWidth(doc.subtitle, 9, false, W - tx - MARGIN), { size: 9, color: C.gray });
+  svg += `<line x1="${MARGIN}" y1="${MARGIN + headerHeight() - 16}" x2="${r(W - MARGIN)}" y2="${MARGIN + headerHeight() - 16}" stroke="${C.line}" stroke-width="0.6"/>`;
   return svg;
+}
+
+/** Kopfzeile allein – Vorschau in den Einstellungen. */
+export function headerPreview() {
+  const H = MARGIN + headerHeight() - 8;
+  return pageSvg(A4.short, H, header({ title: 'Name des Plans', subtitle: 'Datum  ·  Team  ·  60 Min.' }, A4.short));
 }
 
 function footer(W, H, pageNo, pageCount) {
@@ -315,7 +337,7 @@ function orientationFor(block) {
   const list = blockSections(block);
   const area = (W, H) => {
     const w = W - 2 * MARGIN;
-    const h = H - 2 * MARGIN - HEADER_H - FOOTER_H - 42;
+    const h = H - 2 * MARGIN - headerHeight() - FOOTER_H - 42;
     const cw = list.length > 1 ? (w - 18) / 2 : w;
     const leftH = sectionsHeight(list.filter((s) => s.label !== 'Coaching Points'), cw, 10);
     const rightH = sectionsHeight(list.filter((s) => s.label === 'Coaching Points'), cw, 10);
@@ -350,7 +372,7 @@ export function buildPages(doc, perPage) {
     const W = pg.orient === 'landscape' ? A4.long : A4.short;
     const H = pg.orient === 'landscape' ? A4.short : A4.long;
     let body = header(doc, W);
-    let top = MARGIN + HEADER_H;
+    let top = MARGIN + headerHeight();
     const bottom = H - MARGIN - FOOTER_H;
     const cw = W - 2 * MARGIN;
     if (p === 0 && doc.notes?.trim()) {

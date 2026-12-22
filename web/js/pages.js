@@ -12,7 +12,8 @@ import { plansPage } from './plan/plans-page.js';
 import * as store from './store.js';
 import { upgradeDrill } from './drill/model.js';
 import { openPdfExport } from './pdf/export.js';
-import { drillDoc, planDoc } from './pdf/layout.js';
+import { drillDoc, headerPreview, planDoc } from './pdf/layout.js';
+import { brandingFields, mountBranding } from './branding-form.js';
 import { createBackup, lastBackupText, pickBackup } from './backup.js';
 import { canEdit, formatId, licenseState, openLicenseDialog, statusText } from './license.js';
 
@@ -86,6 +87,14 @@ function backupCard() {
     + `<dl class="rows"><dt>Letzte Sicherung</dt><dd data-slot="last-backup">…</dd></dl></div>`;
 }
 
+function brandingCard() {
+  return `<div class="card"><div class="card__head"><h2 class="card__title">Branding für PDF und Druck</h2></div>`
+    + `<p class="card__text">Steht oben auf jeder Seite, wenn du Plans oder Drills als PDF sicherst oder druckst. `
+    + `Ohne eigenes Logo erscheint das CoachD-Logo. Du kannst es auch direkt im PDF- und Druckfenster ändern.</p>`
+    + brandingFields()
+    + `<div class="branding__preview" data-slot="branding" role="img" aria-label="Vorschau der Kopfzeile"></div></div>`;
+}
+
 const THEMES = [['light', 'Hell'], ['dark', 'Dunkel'], ['system', 'Wie das System']];
 
 const settings = {
@@ -99,6 +108,7 @@ const settings = {
         + `<div class="segmented" role="radiogroup" aria-label="Erscheinungsbild">`
         + THEMES.map(([value, label]) => `<button type="button" role="radio" data-theme-choice="${value}">${esc(label)}</button>`).join('')
         + `</div></div></div>`
+        + brandingCard()
         + backupCard()
         + licenseCard()
         + `<div class="card"><div class="card__head"><h2 class="card__title">Gerät</h2></div>`
@@ -122,6 +132,7 @@ const settings = {
       b.addEventListener('click', () => { window.coachdTheme?.set(b.dataset.themeChoice); mark(); });
     }
     mark();
+    mountBranding(root, () => { root.querySelector('[data-slot="branding"]').innerHTML = headerPreview(); });
     root.querySelector('[data-license="enter"]').addEventListener('click', () => openLicenseDialog());
     const backupSlot = root.querySelector('[data-slot="last-backup"]');
     const showLastBackup = async () => { backupSlot.textContent = await lastBackupText(); };

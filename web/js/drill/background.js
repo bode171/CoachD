@@ -10,14 +10,14 @@ export const IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'heic', 
 export const isImageFile = (file) => (file.type ?? '').startsWith('image/')
   || IMAGE_TYPES.some((ext) => String(file.name ?? '').toLowerCase().endsWith(`.${ext}`));
 
-/** Bilddatei laden, auf höchstens 2400 px verkleinern, als JPEG auf weißem Grund. */
-export async function loadImageFile(file) {
+/** Bilddatei laden, auf höchstens maxSide px verkleinern, als JPEG auf weißem Grund. */
+export async function loadImageFile(file, maxSide = MAX_SIDE) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.max(1, Math.round(img.naturalWidth * scale));
     const h = Math.max(1, Math.round(img.naturalHeight * scale));
     const canvas = document.createElement('canvas');
