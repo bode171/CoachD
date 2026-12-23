@@ -10,7 +10,7 @@ let page;
 let seen = '';
 for (let i = 0; i < 60 && !page; i++) {
   await sleep(1000);
-  page = await fetch('http://127.0.0.1:9333/json').then((r) => r.json()).then((l) => { seen = JSON.stringify(l); return l.find((p) => p.type === 'page'); }).catch((err) => { seen = String(err?.cause ?? err); return null; });
+  page = await fetch('http://127.0.0.1:9333/json').then((r) => r.json()).then((l) => { seen = JSON.stringify(l); return l.find((p) => p.type === 'page' && p.url.includes('tauri.localhost')); }).catch((err) => { seen = String(err?.cause ?? err); return null; });
 }
 if (!page) throw new Error(`CoachD-Fenster nicht gefunden: ${seen.slice(0, 400)}`);
 await sleep(3000);
