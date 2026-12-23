@@ -5,7 +5,8 @@ if (-not $env:CI) { throw 'Nur in der CI' }
 trap {
   $files = (Get-ChildItem "$env:LOCALAPPDATA\CoachD", $data -ErrorAction SilentlyContinue).Name -join ', '
   $running = (Get-Process coachd, msedgewebview2, *setup* -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', '
-  Write-Host "::error::$Step Zeile $($_.InvocationInfo.ScriptLineNumber): $_ | Dateien: $files | Prozesse: $running"
+  $arguments = (Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -NotMatch '--type=' | Select-Object -First 1).CommandLine
+  Write-Host "::error::$Step Zeile $($_.InvocationInfo.ScriptLineNumber): $_ | Dateien: $files | Prozesse: $running | WebView2: $arguments"
   exit 1
 }
 $data = "$env:LOCALAPPDATA\app.coachd.desktop"
@@ -15,6 +16,10 @@ $app = "$env:LOCALAPPDATA\CoachD\coachd.exe"
 
 function Start-App {
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+  # Mit Administratorrechten (wie in der CI) zählt nur die Richtlinie, nicht die Umgebungsvariable
+  $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+  $null = New-Item $key -Force
+  Set-ItemProperty $key 'coachd.exe' '--remote-debugging-port=9333'
   Start-Process $app
 }
 function Stop-App {
