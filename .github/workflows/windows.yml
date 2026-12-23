@@ -2,7 +2,7 @@ name: Windows-Build (Tauri)
 
 on:
   push:
-    branches: [main]
+    branches: [main, "test/**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -35,6 +35,21 @@ jobs:
         with:
           name: CoachD-Windows-Installer
           path: src-tauri/target/release/bundle/nsis/*.exe
+
+      - name: "Installer-Test: automatische Sicherung"
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/test-installer.ps1 -Step backup -Installer (Get-Item src-tauri/target/release/bundle/nsis/*.exe).FullName
+
+      - name: "Installer-Test: Daten überstehen das Update"
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/test-installer.ps1 -Step update -Installer (Get-Item src-tauri/target/release/bundle/nsis/*.exe).FullName
+
+      - name: "Installer-Test: Sicherung übersteht die Deinstallation"
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/test-installer.ps1 -Step uninstall -Installer (Get-Item src-tauri/target/release/bundle/nsis/*.exe).FullName
 
       # Bei einem Versions-Tag (z. B. v1.0.0) den Installer als GitHub-Release zum Herunterladen anbieten
       - name: Installer als Release veröffentlichen

@@ -140,4 +140,6 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 
 **Version 1.3.0:** Plan-Editor: große Vorschau der Drills in der Liste (Maus darüber, auf dem iPad antippen, dort mit „Zum Plan hinzufügen“) und ein verschiebbarer Balken zwischen Plan und Drill-Liste; die Breite wird gemerkt.
 
+**Version 1.4.1:** Automatische Sicherung unter Windows (`Dokumente\CoachD-Sicherungen`, eine Datei pro Tag; bei leerer Bibliothek Angebot zum Wiederherstellen); Installer sichert die Daten vor dem Update und fragt nach, bevor er sie beim Deinstallieren löscht.
+
 **Version 1.4.0:** Zeichnen in Schwarz, Blau, Rot und Grün (auch Spieler); F und D ohne Nummer; Mini-Banden (Teile von 2,5 m) in einem Zug beliebig lang ziehen, voll in dunklem Orange-Rot; Reifen mit Profil; eigenes Branding (Überschrift, Logo) für PDF und Druck, direkt im PDF-/Druckfenster mit großer Vorschau; Lösch-Kreuz direkt am ausgewählten Element; Freihand und Linien werden beim Stillhalten gerade; „Speichern unter“ für PDF, Drills und Plans (merkt sich den Ordner); Drucken-Symbol.

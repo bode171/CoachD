@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import { DEFAULT_PAGE, NAV_FOOTER, NAV_MAIN, PAGES } from './pages.js';
 import { registerServiceWorker, requestPersistentStorage } from './platform.js';
 import * as store from './store.js';
+import { startAutoBackup } from './auto-backup.js';
 import { loadBranding } from './branding.js';
 import { newDrill } from './drill/model.js';
 import { createPlanFlow } from './plan/plans-page.js';
@@ -155,7 +156,8 @@ async function start() {
   renderLicenseNote();
   onLicenseChange(() => { renderLicenseNote(); if (!hasUnsavedChanges()) route(); });
   route();
-  greet();
+  await greet().catch(console.error);
+  startAutoBackup();
 }
 
 start();

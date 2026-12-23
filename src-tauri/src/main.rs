@@ -4,6 +4,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod auto_backup;
+
 use std::sync::Mutex;
 use tauri::{Emitter, Manager, State};
 
@@ -54,7 +56,15 @@ fn main() {
             }
         }))
         .manage(OpenFiles(Mutex::new(exchange_files(std::env::args()))))
-        .invoke_handler(tauri::generate_handler![take_open_files, read_open_file, machine_id])
+        .invoke_handler(tauri::generate_handler![
+            take_open_files,
+            read_open_file,
+            machine_id,
+            auto_backup::auto_backup_folder,
+            auto_backup::auto_backup_list,
+            auto_backup::auto_backup_read,
+            auto_backup::auto_backup_write
+        ])
         .run(tauri::generate_context!())
         .expect("CoachD konnte nicht gestartet werden");
 }

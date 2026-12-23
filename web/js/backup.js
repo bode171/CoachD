@@ -16,12 +16,13 @@ import { branding, hasBranding, setBranding } from './branding.js';
 export const BACKUP_EXTENSION = 'coachd';
 export const isBackupFile = (name) => String(name).toLowerCase().endsWith(`.${BACKUP_EXTENSION}`);
 
-const today = () => {
+/** Heutiges Datum (Ortszeit) als JJJJ-MM-TT. */
+export const localDay = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const stamp = (iso) => {
+export const stamp = (iso) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}, ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`;
@@ -30,10 +31,10 @@ const stamp = (iso) => {
 export async function backupFile() {
   const [drills, plans, tags, tagGroups, teams] = await Promise.all(
     [store.drills, store.plans, store.tags, store.tagGroups, store.teams].map((c) => c.all()));
-  const payload = { format: 'coachd', kind: 'backup', version: 1, app: VERSION, exportedAt: new Date().toISOString(),
-    drills, plans, tags, tagGroups, teams, branding: branding() };
-  const file = new File([await encodeFile(payload)], `CoachD-Sicherung ${today()}.${BACKUP_EXTENSION}`, { type: 'application/octet-stream' });
-  return { file, drills: drills.length, plans: plans.length };
+  const data = { drills, plans, tags, tagGroups, teams, branding: branding() };
+  const payload = { format: 'coachd', kind: 'backup', version: 1, app: VERSION, exportedAt: new Date().toISOString(), ...data };
+  const file = new File([await encodeFile(payload)], `CoachD-Sicherung ${localDay()}.${BACKUP_EXTENSION}`, { type: 'application/octet-stream' });
+  return { file, drills: drills.length, plans: plans.length, content: JSON.stringify(data) };
 }
 
 /** Sicherung erstellen – geht auch ohne Lizenz (deine Daten gehören dir). */
@@ -125,13 +126,13 @@ async function mergeInto(b) {
 }
 
 /** Inhalt einer Sicherungsdatei wiederherstellen (nach Rückfrage). Liefert true, wenn etwas übernommen wurde. */
-export async function restoreBackup(payload) {
+export async function restoreBackup(payload, intro = '') {
   if (!requireEdit()) return false;
   const nd = payload.drills?.length ?? 0;
   const np = payload.plans?.length ?? 0;
   const answer = await formDialog({
     title: 'Sicherung wiederherstellen',
-    body: `<p class="dialog__text">Die Sicherung vom ${esc(stamp(payload.exportedAt))} enthält `
+    body: `${intro ? `<p class="dialog__text">${esc(intro)}</p>` : ''}<p class="dialog__text">Die Sicherung vom ${esc(stamp(payload.exportedAt))} enthält `
       + `${esc(plural(nd, 'Drill', 'Drills'))} und ${esc(plural(np, 'Plan', 'Plans'))}.</p>`
       + '<p class="dialog__text"><strong>Ergänzen:</strong> Deine jetzigen Drills und Plans bleiben. '
       + 'Was fehlt, kommt dazu; gibt es etwas doppelt, gilt der neuere Stand.</p>'

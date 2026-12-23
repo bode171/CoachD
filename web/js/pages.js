@@ -14,7 +14,8 @@ import { upgradeDrill } from './drill/model.js';
 import { openPdfExport } from './pdf/export.js';
 import { drillDoc, headerPreview, planDoc } from './pdf/layout.js';
 import { brandingFields, mountBranding } from './branding-form.js';
-import { createBackup, lastBackupText, pickBackup } from './backup.js';
+import { autoBackupInfo } from './auto-backup.js';
+import { createBackup, lastBackupText, pickBackup, stamp } from './backup.js';
 import { canEdit, formatId, licenseState, openLicenseDialog, statusText } from './license.js';
 
 export const NAV_MAIN = [
@@ -84,7 +85,7 @@ function backupCard() {
     + `<p class="card__text">Speichert alle Drills, Plans, Tags und Teams in einer Datei – in einem Ordner deiner Wahl, `
     + `z. B. auf einem USB-Stick, in OneDrive oder auf dem iPad unter „In Dateien sichern“. `
     + `Mit der Datei holst du alles zurück, auch auf einem anderen Gerät.</p>`
-    + `<dl class="rows"><dt>Letzte Sicherung</dt><dd data-slot="last-backup">…</dd></dl></div>`;
+    + `<dl class="rows"><dt>Letzte Sicherung von Hand</dt><dd data-slot="last-backup">…</dd></dl></div>`;
 }
 
 function brandingCard() {
@@ -139,6 +140,11 @@ const settings = {
     root.querySelector('[data-backup="create"]').addEventListener('click', async () => { if (await createBackup()) showLastBackup(); });
     root.querySelector('[data-backup="restore"]').addEventListener('click', () => pickBackup());
     showLastBackup();
+    autoBackupInfo().then((auto) => {
+      if (!auto) return;
+      backupSlot.insertAdjacentHTML('afterend', `<dt>Automatische Sicherung</dt><dd>${esc(auto.at ? stamp(auto.at) : 'Noch keine')}</dd>`
+        + `<dt>Automatisch gesichert in</dt><dd>${esc(auto.folder)}</dd>`);
+    }).catch(console.error);
     const slot = root.querySelector('[data-slot="storage"]');
     slot.textContent = await storageStatus();
   },
