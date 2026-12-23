@@ -1,6 +1,10 @@
 // CI-Test im gebauten Windows-Programm (über die Fehleranalyse-Schnittstelle von WebView2, Port 9333).
 // Aufruf: node tools/test-installer.mjs backup|check
 const mode = process.argv[2];
+process.on('uncaughtException', (err) => {
+  console.log(`::error::${mode}: ${String(err?.stack ?? err).replace(/\n/g, ' / ')}`);
+  process.exit(1);
+});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let page;
 for (let i = 0; i < 60 && !page; i++) {

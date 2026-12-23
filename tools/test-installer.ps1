@@ -2,6 +2,12 @@
 param([string]$Step, [string]$Installer)
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { throw 'Nur in der CI' }
+trap {
+  $files = (Get-ChildItem "$env:LOCALAPPDATA\CoachD", $data -ErrorAction SilentlyContinue).Name -join ', '
+  $running = (Get-Process coachd, msedgewebview2, *setup* -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', '
+  Write-Host "::error::$Step Zeile $($_.InvocationInfo.ScriptLineNumber): $_ | Dateien: $files | Prozesse: $running"
+  exit 1
+}
 $data = "$env:LOCALAPPDATA\app.coachd.desktop"
 $db = "$data\EBWebView\Default\IndexedDB"
 $copies = "$env:LOCALAPPDATA\CoachD-Datenkopie"
