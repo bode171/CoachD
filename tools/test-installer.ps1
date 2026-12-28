@@ -37,6 +37,25 @@ function Assert($Condition, [string]$Text) {
   Write-Host "::notice::OK: $Text"
 }
 
+# Fenster des Installers: Texte aller Elemente lesen, „Weiter“ (Knopf 1) klicken
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Namespace Win -Name Api -MemberDefinition @'
+[DllImport("user32.dll")] public static extern System.IntPtr GetDlgItem(System.IntPtr h, int id);
+[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);
+[DllImport("user32.dll")] public static extern bool IsWindowEnabled(System.IntPtr h);
+'@
+function Get-SetupWindow {
+  $class = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')
+  [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $class) | Where-Object { $_.Current.Name -match 'CoachD' } | Select-Object -First 1
+}
+function Get-Texts($Window) {
+  ($Window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join ' | '
+}
+function Wait-SetupWindow {
+  foreach ($i in 1..60) { $w = Get-SetupWindow; if ($w) { return $w }; Start-Sleep 1 }
+  throw 'Fenster erscheint nicht'
+}
+
 switch ($Step) {
   'backup' {
     # Ausgangslage: veröffentlichte 1.4.0 mit Daten, dann Update auf den neuen Installer
@@ -68,11 +87,46 @@ switch ($Step) {
     if ($LASTEXITCODE) { throw 'Drill nach dem Update nicht lesbar' }
     Stop-App
   }
+  'dialogs' {
+    # Installer von Hand durchklicken: nirgends „deinstallieren“, Daten bleiben
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CoachD'
+    Set-ItemProperty $key DisplayVersion '1.4.0' # als wäre eine ältere Version da
+    $setup = Start-Process $Installer -PassThru
+    $seen = @()
+    foreach ($i in 1..90) {
+      $h = (Wait-SetupWindow).Current.NativeWindowHandle
+      $seen += Get-Texts (Get-SetupWindow)
+      if ((Get-ItemProperty $key).DisplayVersion -ne '1.4.0') { break }
+      $next = [Win.Api]::GetDlgItem([IntPtr]$h, 1)
+      if ([Win.Api]::IsWindowEnabled($next)) { $null = [Win.Api]::PostMessage($next, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) }
+      Start-Sleep 1
+    }
+    Start-Sleep 5
+    $pages = ($seen | Select-Object -Unique) -join "`n"
+    Write-Host $pages
+    Assert ((Get-ItemProperty $key).DisplayVersion -ne '1.4.0') 'Installer von Hand durchgeklickt'
+    Assert ($pages -match 'CoachD') 'Texte der Seiten gelesen'
+    Assert ($pages -notmatch 'deinstallier') 'Keine Auswahl zum Deinstallieren'
+    Assert (Test-Path $db) 'Daten nach dem Durchklicken da'
+    $setup | Stop-Process -Force
+    Start-Sleep 2
+    Start-Process "$env:LOCALAPPDATA\CoachD\uninstall.exe"
+    $w = Wait-SetupWindow
+    Start-Sleep 2
+    $texts = Get-Texts $w
+    Write-Host $texts
+    Assert ($texts -match 'CoachD') 'Texte des Deinstallers gelesen'
+    Assert ($texts -notmatch 'Anwendungsdaten') 'Kein Kaestchen zum Loeschen der Daten'
+    $null = [Win.Api]::PostMessage([IntPtr]$w.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    Start-Sleep 3
+    Get-Process Un_A, Un, Au_ -ErrorAction SilentlyContinue | Stop-Process -Force
+  }
   'uninstall' {
-    # Schlimmster Fall: Deinstallation mit Löschen der App-Daten. Die Sicherung in Dokumente bleibt.
+    # Selbst mit /DELETEAPPDATA bleiben Daten und Sicherung erhalten
     Invoke-Setup "$env:LOCALAPPDATA\CoachD\uninstall.exe" '/S', '/DELETEAPPDATA'
     Start-Sleep 15
-    Assert (-not (Test-Path $data)) 'App-Daten geloescht'
+    Assert (-not (Test-Path $app)) 'Programm entfernt'
+    Assert (Test-Path $db) 'Daten bleiben nach der Deinstallation'
     Assert (Test-Path "$([Environment]::GetFolderPath('MyDocuments'))\CoachD-Sicherungen\CoachD-Auto *.coachd") 'Sicherung uebersteht Deinstallation'
   }
 }

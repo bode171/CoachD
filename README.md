@@ -99,8 +99,8 @@ Windows holt sie über `REVOCATION_URL` in `web/js/license.js`
 Drills und Plans liegen in der App-Datenbank, getrennt vom Programm:
 
 - **Windows:** `%LOCALAPPDATA%\app.coachd.desktop\EBWebView`. Ein Update (neuer Installer drüber)
-  ersetzt nur das Programm in `%LOCALAPPDATA%\CoachD`; die Daten bleiben. Weg sind sie nur, wenn man
-  beim Deinstallieren ausdrücklich „App-Daten löschen“ ankreuzt. Den `identifier` in
+  ersetzt nur das Programm in `%LOCALAPPDATA%\CoachD`; die Daten bleiben, ab 1.5.1 auch
+  beim Deinstallieren (ganz entfernen: den Ordner `app.coachd.desktop` von Hand löschen). Den `identifier` in
   `tauri.conf.json` nie ändern, sonst findet die App ihre Daten nicht mehr.
 - **iPad:** Updates kommen über den Service Worker und lassen die Daten in Ruhe. Weg sind sie nur,
   wenn man CoachD vom Home-Bildschirm löscht.
@@ -139,6 +139,8 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 **Version 1.2.0:** Textfelder im Drill (5 Größen, wahlweise mit weißem Kasten, Doppeltippen zum Bearbeiten); Backwards schmäler und neu „Backwards mit Puck“ (C-Cuts mit Punktreihe); Mehrfachauswahl in der Drill-Bibliothek, um vielen Drills auf einmal Tags zuzuweisen oder zu entfernen.
 
 **Version 1.3.0:** Plan-Editor: große Vorschau der Drills in der Liste (Maus darüber, auf dem iPad antippen, dort mit „Zum Plan hinzufügen“) und ein verschiebbarer Balken zwischen Plan und Drill-Liste; die Breite wird gemerkt.
+
+**Version 1.5.1:** Der Windows-Installer fragt nicht mehr nach dem Deinstallieren der alten Version, und beim Deinstallieren gibt es kein Löschen der Daten mehr (eigene Vorlage `src-tauri/installer.nsi`, passend zur festen Tauri-CLI-Version im Workflow).
 
 **Version 1.5.0:** Tags auch für Plans und Vorlagen (dieselben wie bei Drills): im Plan setzen, filtern, per Mehrfachauswahl zuweisen. Im Plan „Hinzufügen“: Drills und andere Plans suchen (Text, Tags), groß ansehen und übernehmen. Schussziele als kleines Tor im Drill und im Plan. Druck: 4 oder 6 Drills pro Seite oder alles auf 1 Seite; in der Druckvorschau lassen sich die Drills selbst anordnen (verschieben, tauschen, Größe ziehen).
 

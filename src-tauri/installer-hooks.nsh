@@ -1,9 +1,9 @@
 ﻿; Schutz der Nutzerdaten (Drills, Plans, Lizenz) im Windows-Installer.
 ; 1. Beim Öffnen des Installers: Kopie der Datenbank nach %LOCALAPPDATA%\CoachD-Datenkopie\<Datum-Uhrzeit>.
-;    (Beim Update läuft danach der Deinstaller der ALTEN Version, der die Daten auf Wunsch löscht.)
+;    (Reine Vorsorge: Die Seite „Vor der Installation deinstallieren“ gibt es in installer.nsi nicht mehr.)
 ;    Jede Kopie hat ihren eigenen Ordner – eine gute wird nie überschrieben.
 ; 2. Nach der Installation: Sind die Daten dabei verschwunden, kommen sie aus der Kopie zurück.
-; 3. Beim Deinstallieren: Nachfrage, bevor die Daten wirklich gelöscht werden.
+; 3. Beim Deinstallieren: Die Daten bleiben immer erhalten, auch mit /DELETEAPPDATA.
 
 !define COACHD_DATA "$LOCALAPPDATA\app.coachd.desktop\EBWebView\Default"
 !define COACHD_LOCK "${COACHD_DATA}\IndexedDB\http_tauri.localhost_0.indexeddb.leveldb\LOCK"
@@ -44,9 +44,5 @@ coachd_restore_done:
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  StrCmp $DeleteAppDataCheckboxState 1 0 coachd_ask_done
-  StrCmp $UpdateMode 1 coachd_ask_done 0
-  MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Wirklich ALLE Drills, Plans und die Lizenz von diesem PC löschen?$\r$\n$\r$\nFür ein Update ist das nicht nötig. Mit „Nein“ wird nur das Programm entfernt, deine Daten bleiben erhalten." /SD IDYES IDYES coachd_ask_done
   StrCpy $DeleteAppDataCheckboxState 0
-coachd_ask_done:
 !macroend
