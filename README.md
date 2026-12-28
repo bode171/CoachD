@@ -88,9 +88,9 @@ Der geheime Keygen-Schlüssel liegt in `%APPDATA%\CoachD-Keygen\geheimer-schlues
 (nie im Projekt, nie auf GitHub). Sicherung über „Schlüssel sichern …“ im Keygen, z. B. auf einen
 USB-Stick. Der passende öffentliche Schlüssel steht in `web/js/license.js` (`PUBLIC_KEY`).
 
-**Sperrliste:** Im Keygen eine Lizenz auswählen → „Sperren …“. Der Keygen schreibt dann die
-signierte `web/sperrliste.json` (nur Hashes der IDs). Sie wird mit der iPad-App auf GitHub Pages
-veröffentlicht; CoachD holt sie, sobald Internet da ist, und schaltet gesperrte Geräte auf Nur-Lesen.
+**Sperrliste:** Im Keygen eine Lizenz auswählen → „Sperren …“. Der Keygen
+lädt dann die signierte `web/sperrliste.json` (nur Hashes der IDs) selbst auf GitHub hoch und zeigt an,
+ob sie online ist. CoachD holt sie, sobald Internet da ist, und schaltet gesperrte Geräte auf Nur-Lesen.
 Windows holt sie über `REVOCATION_URL` in `web/js/license.js`
 (<https://bode171.github.io/CoachD/sperrliste.json>).
 

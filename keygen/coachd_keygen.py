@@ -4,8 +4,8 @@ Start: CoachD-Keygen.bat (Fenster) oder auf der Kommandozeile:
   python coachd_keygen.py --init                       geheimen Schlüssel anlegen
   python coachd_keygen.py --pubkey                     öffentlichen Schlüssel zeigen
   python coachd_keygen.py --issue NAME ID [--until JJJJ-MM-TT | --forever] [--no-record]
-  python coachd_keygen.py --revoke ID | --unrevoke ID  ID sperren / entsperren (schreibt die Sperrliste)
-  python coachd_keygen.py --write-list                 Sperrliste neu schreiben
+  python coachd_keygen.py --revoke ID | --unrevoke ID  ID sperren / entsperren (veröffentlicht die Sperrliste)
+  python coachd_keygen.py --write-list                 Sperrliste neu schreiben und veröffentlichen
 
 Der geheime Schlüssel liegt in %USERPROFILE%\\CoachD-Keygen – NIE im Projektordner oder auf GitHub.
 (Nicht unter %APPDATA%: Store-Apps bekommen dort einen eigenen, umgeleiteten Ordner.)
@@ -20,7 +20,13 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import threading
+import time
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,9 +36,12 @@ DATA_DIR = Path.home() / 'CoachD-Keygen'
 LEGACY_DIR = Path(os.environ.get('APPDATA', Path.home())) / 'CoachD-Keygen'  # frühere Ablage
 KEY_FILE = DATA_DIR / 'geheimer-schluessel.coachd-key'
 DB_FILE = DATA_DIR / 'lizenzen.json'
+DB_BACKUP = DATA_DIR / 'lizenzen-vor-dem-loeschen.json'  # Stand vor dem letzten Löschen
 APP_LICENSE_JS = Path(__file__).resolve().parent.parent / 'web' / 'js' / 'license.js'
-# Sperrliste: liegt bei der iPad-App und wird mit ihr auf GitHub Pages veröffentlicht
-SPERRLISTE = Path(__file__).resolve().parent.parent / 'web' / 'sperrliste.json'
+# Sperrliste: eigene Kopie hier, veröffentlicht auf GitHub (web/sperrliste.json → GitHub Pages), dort fragt CoachD sie ab
+SPERRLISTE = DATA_DIR / 'sperrliste.json'
+REPO_URL = 'https://github.com/bode171/CoachD.git'
+LIST_URL = 'https://bode171.github.io/CoachD/sperrliste.json'
 
 
 # ── Daten ────────────────────────────────────────────────────────────────
@@ -114,11 +123,57 @@ def revoked_ids(rows: list[dict]) -> list[str]:
 
 
 def write_revocations(secret: bytes, rows: list[dict]) -> Path:
-    """Signierte Sperrliste schreiben: ins Projekt (web/), sonst neben den Schlüssel."""
-    target = SPERRLISTE if SPERRLISTE.parent.is_dir() else DATA_DIR / 'sperrliste.json'
+    """Signierte Sperrliste neben den Schlüssel schreiben (noch nicht veröffentlicht)."""
     data = lizenz.revocation_list(secret, revoked_ids(rows))
-    target.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
-    return target
+    SPERRLISTE.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
+    return SPERRLISTE
+
+
+def list_is_live(rows: list[dict]) -> bool:
+    """Steht genau das online, was in der Tabelle gesperrt ist? Wirft OSError ohne Internet."""
+    with urllib.request.urlopen(f'{LIST_URL}?t={time.time()}', timeout=15) as res:
+        online = json.loads(res.read())
+    return sorted(online['ids']) == sorted(lizenz.revocation_hash(i) for i in revoked_ids(rows))
+
+
+def publish_revocations() -> None:
+    """Sperrliste auf GitHub hochladen – nur diese eine Datei, mit der GitHub-Anmeldung dieses PCs."""
+    git = shutil.which('git') or r'C:\Program Files\Git\cmd\git.exe'
+    env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
+
+    def run(*args: str, cwd: str | None = None) -> str:
+        res = subprocess.run([git, *args], cwd=cwd, env=env, capture_output=True, text=True, encoding='utf-8',
+                             errors='replace', timeout=180, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if res.returncode:
+            raise RuntimeError(res.stderr.strip()[-300:] or 'git ist fehlgeschlagen')
+        return res.stdout
+
+    for attempt in (1, 2):  # zweiter Versuch, falls gleichzeitig etwas anderes hochgeladen wurde
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            run('clone', '-q', '--depth', '1', '--branch', 'main', REPO_URL, tmp)
+            shutil.copyfile(SPERRLISTE, Path(tmp) / 'web' / 'sperrliste.json')
+            if not run('status', '--porcelain', cwd=tmp).strip():
+                return
+            run('-c', 'user.name=CoachD-Keygen', '-c', 'user.email=keygen@coachd.invalid',
+                'commit', '-q', '-m', 'Sperrliste aktualisiert', '--', 'web/sperrliste.json', cwd=tmp)
+            try:
+                run('push', '-q', 'origin', 'HEAD:main', cwd=tmp)
+                return
+            except RuntimeError:
+                if attempt == 2:
+                    raise
+
+
+def wait_until_live(rows: list[dict], minutes: int = 6) -> bool:
+    end = time.time() + minutes * 60
+    while time.time() < end:
+        try:
+            if list_is_live(rows):
+                return True
+        except (OSError, ValueError, KeyError):
+            pass
+        time.sleep(10)
+    return False
 
 
 def set_revoked(rows: list[dict], id_text: str, revoked: bool) -> int:
@@ -130,13 +185,37 @@ def set_revoked(rows: list[dict], id_text: str, revoked: bool) -> int:
     return len(hits)
 
 
+def visible(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if not r.get('deleted')]
+
+
+def status(row: dict) -> str:
+    if row.get('revoked'):
+        return 'gesperrt'
+    if row['until'] != 'unbegrenzt' and dt.date.fromisoformat(row['until']) < dt.date.today():
+        return 'abgelaufen'
+    return 'aktiv'
+
+
+def delete_licenses(rows: list[dict], codes: set[str]) -> list[dict]:
+    """Lizenzen aus der Tabelle nehmen. Gesperrte bleiben unsichtbar gespeichert:
+    Aus ihnen entsteht die Sperrliste, sonst würde Löschen die Sperre aufheben."""
+    kept = []
+    for r in rows:
+        if r['code'] not in codes:
+            kept.append(r)
+        elif r.get('revoked'):
+            kept.append({**r, 'deleted': True})
+    return kept
+
+
 def export_csv(rows: list[dict], path: Path) -> None:
     with path.open('w', newline='', encoding='utf-8-sig') as f:
         w = csv.writer(f, delimiter=';')
         w.writerow(['Name', 'Plattform', 'ID', 'Code', 'Ausgestellt', 'Gültig bis', 'Status'])
-        for r in rows:
+        for r in visible(rows):
             w.writerow([r['name'], r['platform'], r['id'], r['code'], r['issued'], r['until'],
-                        'gesperrt' if r.get('revoked') else 'aktiv'])
+                        status(r)])
 
 
 # ── Kommandozeile ────────────────────────────────────────────────────────
@@ -183,14 +262,16 @@ def cli(argv: list[str]) -> int:
     if a.write_list and secret:
         path = write_revocations(secret, load_db())
         print(f'Sperrliste: {path}')
+        publish_revocations()
+        print('Aktiv.' if wait_until_live(load_db()) else 'Hochgeladen, aber noch nicht online.')
     return 0
 
 
 # ── Fenster ──────────────────────────────────────────────────────────────
 
 def gui() -> int:
-    from PySide6.QtCore import QDate, Qt
-    from PySide6.QtGui import QFont, QGuiApplication, QIcon
+    from PySide6.QtCore import QDate, QItemSelectionModel, QObject, Qt, Signal
+    from PySide6.QtGui import QFont, QGuiApplication, QIcon, QKeySequence, QShortcut
     from PySide6.QtWidgets import (
         QAbstractItemView, QApplication, QButtonGroup, QDateEdit, QFileDialog, QFormLayout, QGroupBox,
         QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -310,22 +391,90 @@ def gui() -> int:
     for col in range(7):
         head.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
     head.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-    lbl = QLabel('Ausgestellte Lizenzen  <span style="color:#6E6E73">(Doppelklick kopiert den Code)</span>')
+    lbl = QLabel('Ausgestellte Lizenzen  <span style="color:#6E6E73">(Doppelklick kopiert den Code, mit Strg oder Umschalt mehrere auswählen)</span>')
     root.addWidget(lbl)
     root.addWidget(table, 1)
 
     def fill_table():
-        rows = load_db()
+        rows = visible(load_db())
         table.setRowCount(len(rows))
         for i, r in enumerate(reversed(rows)):
             until = r['until'] if r['until'] == 'unbegrenzt' else dt.date.fromisoformat(r['until']).strftime('%d.%m.%Y')
             vals = [r['name'], r['platform'], r['id'], r['code'], dt.date.fromisoformat(r['issued']).strftime('%d.%m.%Y'), until,
-                    'gesperrt' if r.get('revoked') else 'aktiv']
+                    status(r)]
             for c, v in enumerate(vals):
                 item = QTableWidgetItem(v)
                 if r.get('revoked'):
                     item.setForeground(Qt.GlobalColor.red)
+                elif vals[6] == 'abgelaufen':
+                    item.setForeground(Qt.GlobalColor.gray)
                 table.setItem(i, c, item)
+
+    # Stand der Sperren: Eine Sperre wirkt erst, wenn die Liste online ist
+    lock_lbl = QLabel('Sperren werden geprüft …')
+    lock_lbl.setWordWrap(True)
+    publish_btn = QPushButton('Jetzt veröffentlichen')
+    publish_btn.setVisible(False)
+    lock_row = QHBoxLayout()
+    lock_row.addWidget(lock_lbl, 1)
+    lock_row.addWidget(publish_btn)
+    root.addLayout(lock_row)
+
+    class Bridge(QObject):
+        state = Signal(int, str, str, bool)  # Auftrag, Text, Farbe, Knopf zeigen
+
+    bridge = Bridge()
+    job = [0]  # nur der jüngste Auftrag darf die Anzeige ändern
+
+    def show_lock(number: int, text: str, color: str, button: bool):
+        if number != job[0]:
+            return
+        lock_lbl.setText(text)
+        lock_lbl.setStyleSheet(f'color:{color};font-weight:600')
+        publish_btn.setVisible(button)
+
+    bridge.state.connect(show_lock)
+    publish_lock = threading.Lock()
+
+    def lock_job(publish: bool):
+        job[0] += 1
+        number, rows = job[0], load_db()
+
+        def tell(text: str, color: str, button: bool = False):
+            try:
+                bridge.state.emit(number, text, color, button)
+            except RuntimeError:
+                pass  # Fenster schon zu
+
+        def work():
+            try:
+                if publish:
+                    tell('Sperrliste wird veröffentlicht … Bitte den Keygen offen lassen.', '#B25000')
+                    with publish_lock:
+                        if number == job[0]:
+                            publish_revocations()
+                    tell('Hochgeladen. Es dauert etwa 1 bis 2 Minuten, bis sie online ist …', '#B25000')
+                    live = wait_until_live(rows)
+                else:
+                    live = list_is_live(rows)
+            except Exception as err:  # noqa: BLE001 – jede Ursache anzeigen
+                if publish:
+                    tell(f'⚠ Nicht veröffentlicht, die Änderung wirkt noch nicht: {err}', '#D70015', True)
+                else:
+                    tell('Sperren konnten nicht geprüft werden (kein Internet?).', '#6E6E73')
+                return
+            if live:
+                tell('✓ Sperrliste ist online und aktuell.', '#1F8A70')
+            else:
+                tell('⚠ Die Sperren in der Tabelle sind noch nicht online und wirken noch nicht.', '#D70015', True)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def publish_now():
+        write_revocations(secret, load_db())
+        lock_job(True)
+
+    publish_btn.clicked.connect(publish_now)
 
     # Knöpfe unten
     bottom = QHBoxLayout()
@@ -336,6 +485,10 @@ def gui() -> int:
     bottom.addWidget(csv_btn)
     bottom.addWidget(revoke_btn)
     bottom.addWidget(unrevoke_btn)
+    expired_btn = QPushButton('Abgelaufene auswählen')
+    delete_btn = QPushButton('Löschen …')
+    bottom.addWidget(expired_btn)
+    bottom.addWidget(delete_btn)
     bottom.addStretch(1)
     key_lbl = QLabel(f'<span style="color:#6E6E73">Öffentlicher Schlüssel: {pub[:16]}…</span>')
     key_lbl.setToolTip(pub)
@@ -402,18 +555,52 @@ def gui() -> int:
                 win, 'Lizenz sperren',
                 f'Lizenz von {name_txt} ({id_txt}) sperren?\n\n'
                 'Alle Codes für diese ID werden ungültig, sobald CoachD auf dem Gerät das nächste Mal '
-                'online ist und die neue Sperrliste veröffentlicht wurde. Danach läuft CoachD dort nur noch zum Lesen.')
+                'mit Internet startet. Danach läuft CoachD dort nur noch zum Lesen.\n\n'
+                'Die Sperre wird jetzt automatisch veröffentlicht.')
             if ok != QMessageBox.StandardButton.Yes:
                 return
         rows = load_db()
         set_revoked(rows, id_txt, revoke)
         save_db(rows)
-        path = write_revocations(secret, rows)
         fill_table()
-        msg = f'{name_txt} {"gesperrt" if revoke else "entsperrt"}.'
-        msg += f' Sperrliste gespeichert ({path}) – sie wirkt, sobald sie auf GitHub veröffentlicht ist.'
-        win.statusBar().showMessage(msg, 10000)
+        publish_now()
+        win.statusBar().showMessage(f'{name_txt} {"gesperrt" if revoke else "entsperrt"}.', 10000)
 
+    def select_expired():
+        table.clearSelection()
+        mode = QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows
+        hits = [i for i in range(table.rowCount()) if table.item(i, 6).text() == 'abgelaufen']
+        for i in hits:
+            table.selectionModel().select(table.model().index(i, 0), mode)
+        win.statusBar().showMessage(f'{len(hits)} abgelaufene Lizenz(en) ausgewählt.' if hits else 'Keine abgelaufenen Lizenzen.', 5000)
+
+    def delete_selected():
+        picked = sorted({i.row() for i in table.selectionModel().selectedRows()})
+        if not picked:
+            QMessageBox.information(win, 'CoachD-Keygen', 'Wähle zuerst eine oder mehrere Lizenzen in der Tabelle aus.')
+            return
+        cells = [[table.item(i, c).text() for c in range(7)] for i in picked]
+        lines = [f'•  {c[0]} ({c[2]}) – {c[6]}, bis {c[5]}' for c in cells[:10]]
+        if len(cells) > 10:
+            lines.append(f'… und {len(cells) - 10} weitere')
+        text = ('Diese Lizenz' if len(cells) == 1 else f'Diese {len(cells)} Lizenzen') + ' aus der Liste löschen?\n\n' + '\n'.join(lines)
+        if any(c[6] == 'aktiv' for c in cells):
+            text += ('\n\n⚠ Aktive Codes funktionieren auf dem Gerät weiter, du kannst sie hier aber nicht mehr '
+                     'nachsehen, erneut schicken oder sperren. Zum Abschalten nimm „Sperren …“.')
+        if any(c[6] == 'gesperrt' for c in cells):
+            text += '\n\nGesperrte Codes bleiben gesperrt.'
+        yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+        if QMessageBox.question(win, 'Lizenz löschen', text, yes | no, no) != yes:
+            return
+        DB_BACKUP.write_bytes(DB_FILE.read_bytes())
+        save_db(delete_licenses(load_db(), {c[3] for c in cells}))
+        fill_table()
+        table.clearSelection()
+        win.statusBar().showMessage(f'{len(cells)} Lizenz(en) gelöscht.', 6000)
+
+    expired_btn.clicked.connect(select_expired)
+    delete_btn.clicked.connect(delete_selected)
+    QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), table, delete_selected, context=Qt.ShortcutContext.WidgetShortcut)
     revoke_btn.clicked.connect(lambda: toggle_revoked(True))
     unrevoke_btn.clicked.connect(lambda: toggle_revoked(False))
     id_edit.textChanged.connect(check_id)
@@ -427,6 +614,7 @@ def gui() -> int:
     win.setCentralWidget(central)
     win.statusBar().showMessage(f'Daten: {DATA_DIR}')
     win.show()
+    lock_job(False)
     return app.exec()
 
 
