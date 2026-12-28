@@ -188,6 +188,15 @@ a.plan-item__name:hover { color: var(--accent); }
 .plan-library__head { display: flex; align-items: center; gap: 8px; }
 .plan-library__head .search { flex: 1; }
 .plan-library__title { margin: 0; font-size: var(--fs-headline); }
+.plan-library__filters:empty { display: none; }
+.plan-library__tags { flex: none; display: flex; flex-wrap: wrap; gap: 8px 12px; max-height: 132px; overflow: auto; padding: 3px; margin: 0 -3px; }
+.plan-library__tags[hidden] { display: none; }
+.plan-library__tags .chip { height: 28px; padding: 0 10px; font-size: 12px; }
+.plan-library__reset { flex: none; align-self: flex-start; }
+@media (pointer: coarse) {
+  .plan-library__tags { max-height: 160px; }
+  .plan-library__tags .chip, .plan-library__reset { height: 44px; }
+}
 .plan-library__hint { margin: 0; font-size: var(--fs-caption); color: var(--text-3); }
 .plan-library__list { list-style: none; margin: 0 -4px; padding: 0 4px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .plan-library__empty { padding: 24px 8px; text-align: center; color: var(--text-2); font-size: var(--fs-caption); }

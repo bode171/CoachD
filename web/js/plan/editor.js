@@ -4,7 +4,7 @@
 import { icon } from '../icons.js';
 import * as store from '../store.js';
 import * as tax from '../taxonomy.js';
-import { mountTagPicker } from '../tag-tools.js';
+import { mountTagPicker, tagFilterChips } from '../tag-tools.js';
 import { openAddDialog } from './add-dialog.js';
 import { confirmDialog, esc, formDialog, toast } from '../ui.js';
 import { createDocSession } from '../doc-session.js';
@@ -89,6 +89,8 @@ function layoutHtml(plan, teams) {
         <label class="search search--sm">${icon('search', 14)}<span class="visually-hidden">Drills suchen</span>
           <input type="search" data-pe-search placeholder="Name, Tags …" autocomplete="off" spellcheck="false"></label>
         <div class="plan-library__filters" data-slot="lib-filters"></div>
+        <div class="plan-library__tags" data-slot="lib-tags" role="group" aria-label="Nach Tags filtern"></div>
+        <button type="button" class="btn btn--ghost btn--sm plan-library__reset" data-pe="lib-reset" hidden>Tags zurücksetzen</button>
         <p class="plan-library__hint">Ziehen oder + tippen. Auf dem iPad: antippen für die große Ansicht, am Griff ziehen.</p>
         <ul class="plan-library__list" data-slot="library"></ul>
       </aside>
@@ -148,10 +150,12 @@ export async function mountPlanEditor(root, planId) {
     goalie: $('[data-slot="goalie"]'),
     library: $('[data-slot="library"]'),
     libFilters: $('[data-slot="lib-filters"]'),
+    libTags: $('[data-slot="lib-tags"]'),
+    libReset: $('[data-pe="lib-reset"]'),
     preview: $('[data-slot="preview"]'),
   };
   const libSearch = $('[data-pe-search]');
-  const lib = { q: '', teamOnly: Boolean(plan.teamId) };
+  const lib = { q: '', teamOnly: Boolean(plan.teamId), tags: new Set() };
 
   async function save() {
     if (deleted) return;
@@ -338,10 +342,21 @@ export async function mountPlanEditor(root, planId) {
       ? `<button type="button" class="chip chip--tag" data-pe="team-only" aria-pressed="${lib.teamOnly}" style="--tag:${esc(team.color)}">`
         + `<span class="chip__dot"></span>Nur ${esc(team.name)}</button>`
       : '';
+    // Nur Tags, die ein Drill auch hat; mehrere gewählte Tags müssen alle passen
+    const used = new Set([...drills.values()].flatMap((d) => d.tags ?? []));
+    const tags = taxo.tags.filter((t) => used.has(t.id) || lib.tags.has(t.id));
+    const { scrollTop } = slots.libTags;
+    const focused = slots.libTags.contains(document.activeElement) ? document.activeElement.dataset.value : null;
+    slots.libTags.hidden = !tags.length;
+    slots.libTags.innerHTML = tagFilterChips({ groups: taxo.groups, tags }, lib.tags, 'data-pe="lib-tag"');
+    slots.libTags.scrollTop = scrollTop;
+    if (focused) slots.libTags.querySelector(`[data-value="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    slots.libReset.hidden = !lib.tags.size;
     const q = lib.q.trim().toLowerCase();
     const inPlan = new Set(plan.items.map((it) => it.drillId));
     const list = [...drills.values()]
       .filter((d) => !(lib.teamOnly && team) || (d.teams ?? []).includes(team.id))
+      .filter((d) => [...lib.tags].every((id) => d.tags?.includes(id)))
       .filter((d) => !q || [d.name, d.description, ...(d.tags ?? []).map((id) => tagById.get(id)?.name)]
         .filter(Boolean).join(' ').toLowerCase().includes(q))
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
@@ -748,6 +763,14 @@ export async function mountPlanEditor(root, planId) {
       case 'minus': setMinutes(id, (Number(findItem(id)?.minutes) || 0) - 1); break;
       case 'plus': setMinutes(id, (Number(findItem(id)?.minutes) || 0) + 1); break;
       case 'team-only': lib.teamOnly = !lib.teamOnly; renderLibrary(); break;
+      case 'lib-tag': {
+        const { value } = btn.dataset;
+        if (lib.tags.has(value)) lib.tags.delete(value); else lib.tags.add(value);
+        renderLibrary();
+        slots.library.scrollTop = 0;
+        break;
+      }
+      case 'lib-reset': lib.tags.clear(); renderLibrary(); break;
       case 'goto-goalie':
         event.preventDefault();
         slots.goalie.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -140,6 +140,8 @@ Versionsnummer an vier Stellen erhöhen: `web/js/version.js`, `CACHE` in `web/sw
 
 **Version 1.3.0:** Plan-Editor: große Vorschau der Drills in der Liste (Maus darüber, auf dem iPad antippen, dort mit „Zum Plan hinzufügen“) und ein verschiebbarer Balken zwischen Plan und Drill-Liste; die Breite wird gemerkt.
 
+**Version 1.5.2:** Plan-Editor: Drill-Liste rechts lässt sich nach Tags filtern. iPad/WebApp: Updates kommen immer vollständig an (nie gemischte Stände), CoachD startet dafür von selbst neu – nicht in einem offenen Drill oder Plan.
+
 **Version 1.5.1:** Der Windows-Installer fragt nicht mehr nach dem Deinstallieren der alten Version, und beim Deinstallieren gibt es kein Löschen der Daten mehr (eigene Vorlage `src-tauri/installer.nsi`, passend zur festen Tauri-CLI-Version im Workflow).
 
 **Version 1.5.0:** Tags auch für Plans und Vorlagen (dieselben wie bei Drills): im Plan setzen, filtern, per Mehrfachauswahl zuweisen. Im Plan „Hinzufügen“: Drills und andere Plans suchen (Text, Tags), groß ansehen und übernehmen. Schussziele als kleines Tor im Drill und im Plan. Druck: 4 oder 6 Drills pro Seite oder alles auf 1 Seite; in der Druckvorschau lassen sich die Drills selbst anordnen (verschieben, tauschen, Größe ziehen).

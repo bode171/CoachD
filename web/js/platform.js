@@ -47,5 +47,23 @@ export async function storageStatus() {
 export function registerServiceWorker() {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (isTauri || local || !('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service Worker:', err));
+  navigator.serviceWorker.register('sw.js').then((registration) => {
+    // Auf dem iPad bleibt die App oft tagelang im Hintergrund: beim Zurückkommen nach einer neuen Version sehen
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') registration.update().catch(() => {});
+    });
+  }).catch((err) => console.warn('Service Worker:', err));
+  reloadOnUpdate();
+}
+
+/** Neue Version geladen → neu starten, aber nie in einem offenen Drill, Plan oder Dialog. */
+export function reloadOnUpdate() {
+  if (!navigator.serviceWorker.controller) return; // erster Besuch, nichts zu ersetzen
+  let timer = null;
+  const tryReload = () => {
+    if (/^#\/(drill|plan)\//.test(location.hash) || document.querySelector('.dialog-backdrop')) return;
+    clearInterval(timer);
+    location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { timer ??= setInterval(tryReload, 1500); });
 }

@@ -1,7 +1,7 @@
 // Service Worker: macht CoachD auf dem iPad komplett offline nutzbar.
 // Bei jeder neuen Version CACHE erhöhen und neue Dateien in FILES eintragen.
 
-const CACHE = 'coachd-1.5.1';
+const CACHE = 'coachd-1.5.2';
 
 const FILES = [
   './',
@@ -65,7 +65,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  // 'reload': am Zwischenspeicher des Browsers vorbei, sonst landen kurz nach einer Veröffentlichung alte Dateien darin
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -76,7 +77,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Erst aus dem Speicher (schnell, offline), im Hintergrund aktualisieren.
+// Aus dem Speicher (schnell, offline). Neue Dateien kommen nur als ganze Version, nie einzeln – sonst mischen sich Stände.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
@@ -88,17 +89,7 @@ self.addEventListener('fetch', (event) => {
     const cached = await cache.match(request, { ignoreSearch: true })
       ?? (request.mode === 'navigate' ? await cache.match('./index.html') : undefined);
 
-    const network = fetch(request)
-      .then((response) => {
-        if (response.ok) cache.put(request, response.clone());
-        return response;
-      })
-      .catch(() => undefined);
-
-    if (cached) {
-      event.waitUntil(network);
-      return cached;
-    }
-    return (await network) ?? new Response('Offline', { status: 503, statusText: 'Offline' });
+    if (cached) return cached;
+    return fetch(request).catch(() => new Response('Offline', { status: 503, statusText: 'Offline' }));
   })());
 });
