@@ -1,9 +1,9 @@
 // Datenmodell eines Plans (= Inhalt der .plan-Dateien) und der Goalie-Check.
 //
 // plan = {
-//   id, schema, name, date: 'JJJJ-MM-TT' | '', teamId | null,
+//   id, schema, name, date: 'JJJJ-MM-TT' | '', teamId | null, tags: [Tag-IDs],
 //   startTime: 'HH:MM' | '', iceTime: Minuten | null, notes,
-//   isTemplate: bool, items: [{ id, drillId, minutes, note }], createdAt, updatedAt
+//   isTemplate: bool, items: [{ id, drillId, minutes, note, targets?, box? }], createdAt, updatedAt
 // }
 
 import { LINE_STYLES, countShots, isGoalieSurface, uid } from '../drill/model.js';
@@ -23,6 +23,7 @@ export function newPlan(fields = {}) {
     name: 'Neuer Plan',
     date: todayIso(),
     teamId: null,
+    tags: [],
     startTime: '',
     iceTime: 60,
     notes: '',
@@ -41,7 +42,7 @@ const copyItems = (items) => items.map((it) => ({ ...it, id: uid() }));
 /** Vorlage aus einem Plan (ohne Datum und Team). */
 export function templateFromPlan(plan) {
   return newPlan({
-    name: plan.name, date: '', teamId: null, startTime: plan.startTime, iceTime: plan.iceTime,
+    name: plan.name, date: '', teamId: null, tags: [...(plan.tags ?? [])], startTime: plan.startTime, iceTime: plan.iceTime,
     notes: plan.notes, isTemplate: true, items: copyItems(plan.items),
   });
 }
@@ -49,7 +50,7 @@ export function templateFromPlan(plan) {
 /** Neuer Plan aus einer Vorlage (Datum heute). */
 export function planFromTemplate(template) {
   return newPlan({
-    name: template.name, startTime: template.startTime, iceTime: template.iceTime,
+    name: template.name, tags: [...(template.tags ?? [])], startTime: template.startTime, iceTime: template.iceTime,
     notes: template.notes, items: copyItems(template.items),
   });
 }

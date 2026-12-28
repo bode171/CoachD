@@ -4,6 +4,8 @@
 import { icon } from '../icons.js';
 import * as store from '../store.js';
 import * as tax from '../taxonomy.js';
+import { mountTagPicker } from '../tag-tools.js';
+import { editTargets, targetsButton } from './targets.js';
 import { confirmDialog, esc, formDialog, toast } from '../ui.js';
 import { createDocSession } from '../doc-session.js';
 import { openPdfExport } from '../pdf/export.js';
@@ -137,7 +139,8 @@ function drillFieldsHtml(drill) {
     + `<div class="field"><span class="field__label">Tags</span><div class="tag-picker" data-slot="tag-picker"></div></div>`
     + `<div class="field"><span class="field__label">Teams</span><div data-slot="team-picker"></div></div>`
     + field('Beschreibung', `<textarea class="input textarea" rows="4" data-field="description">${esc(drill.description)}</textarea>`)
-    + field('Coaching Points', `<textarea class="input textarea" rows="4" data-field="coachingPoints" placeholder="Ein Punkt pro Zeile">${esc(drill.coachingPoints)}</textarea>`);
+    + field('Coaching Points', `<textarea class="input textarea" rows="4" data-field="coachingPoints" placeholder="Ein Punkt pro Zeile">${esc(drill.coachingPoints)}</textarea>`)
+    + '<div class="field"><span class="field__label">Schussziele</span><div data-slot="targets"></div></div>';
 }
 
 /** Vorschaubild einer Fläche für den Flächen-Reiter (immer quer). */
@@ -641,43 +644,15 @@ export async function mountEditor(root, drillId) {
   }
 
   // ── Tags & Teams ─────────────────────────────────────────────────────
-  const tagPicker = { open: false, query: '' };
-  const tagSlot = $('[data-slot="tag-picker"]');
+  const renderTargets = () => { $('[data-slot="targets"]').innerHTML = targetsButton(state.drill.targets, 'data-ed="targets"'); };
+  async function changeTargets() {
+    const list = await editTargets({ list: state.drill.targets, hint: 'Blick des Schützen. Tippe die Ziele in der Reihenfolge der Schüsse an.' });
+    if (!list || !host.isConnected) return;
+    state.drill.targets = list;
+    renderTargets();
+    scheduleSave();
+  }
   const teamSlot = $('[data-slot="team-picker"]');
-  const tagById = (id) => taxo.tags.find((t) => t.id === id);
-
-  function renderTagPicker() {
-    const chosen = (state.drill.tags ?? []).map(tagById).filter(Boolean);
-    const pills = chosen.map((t) => `<span class="tag-pill tag-pill--edit" style="--tag:${esc(tax.tagColor(t, taxo.groups))}">${esc(t.name)}`
-      + `<button type="button" data-ed="untag" data-value="${esc(t.id)}" title="„${esc(t.name)}“ entfernen" aria-label="${esc(t.name)} entfernen">${icon('close', 12)}</button></span>`).join('');
-    tagSlot.innerHTML = `<div class="tag-picker__chosen">${pills}`
-      + `<button type="button" class="tag-picker__add" data-ed="tag-menu" aria-expanded="${tagPicker.open}">${icon(tagPicker.open ? 'check' : 'plus', 14)}`
-      + `<span>${tagPicker.open ? 'Fertig' : 'Tag'}</span></button></div>`
-      + (tagPicker.open
-        ? '<div class="tag-picker__panel"><label class="search search--sm">'
-          + `${icon('search', 14)}<span class="visually-hidden">Tags suchen</span><input type="search" data-tagsearch placeholder="Suchen oder neu anlegen" `
-          + `autocomplete="off" spellcheck="false" value="${esc(tagPicker.query)}"></label><div class="tag-picker__options" data-slot="tag-options"></div></div>`
-        : '');
-    if (tagPicker.open) renderTagOptions();
-  }
-
-  function renderTagOptions() {
-    const box = tagSlot.querySelector('[data-slot="tag-options"]');
-    if (!box) return;
-    const q = tagPicker.query.trim().toLowerCase();
-    const chosen = new Set(state.drill.tags ?? []);
-    const option = (t) => `<button type="button" class="tag-option" data-ed="toggle-tag" data-value="${esc(t.id)}" aria-pressed="${chosen.has(t.id)}" `
-      + `style="--tag:${esc(tax.tagColor(t, taxo.groups))}"><span class="tag-option__dot"></span><span>${esc(t.name)}</span>${chosen.has(t.id) ? icon('check', 14) : ''}</button>`;
-    const blocks = [...taxo.groups.map((g) => ({ name: g.name, list: taxo.tags.filter((t) => t.groupId === g.id) })),
-      { name: 'Ohne Gruppe', list: taxo.tags.filter((t) => !taxo.groups.some((g) => g.id === t.groupId)) }]
-      .map((b) => ({ ...b, list: b.list.filter((t) => !q || t.name.toLowerCase().includes(q)) }))
-      .filter((b) => b.list.length);
-    const exact = q && taxo.tags.some((t) => t.name.toLowerCase() === q);
-    box.innerHTML = blocks.map((b) => `<div class="tag-option-group"><div class="tag-option-group__name">${esc(b.name)}</div>${b.list.map(option).join('')}</div>`).join('')
-      + (q && !exact ? `<button type="button" class="tag-option tag-option--create" data-ed="create-tag">${icon('plus', 14)}<span>„${esc(tagPicker.query.trim())}“ als neuen Tag anlegen</span></button>` : '')
-      + (!blocks.length && !q ? '<p class="tag-picker__empty">Noch keine Tags. Tipp einen Namen ein, um einen anzulegen.</p>' : '');
-  }
-
   function renderTeamPicker() {
     if (!taxo.teams.length) {
       teamSlot.innerHTML = '<p class="field__hint field__hint--flat">Noch keine Teams. Leg sie unter <a href="#/tags">Tags &amp; Teams</a> an.</p>';
@@ -693,18 +668,6 @@ export async function mountEditor(root, drillId) {
     const list = state.drill[listKey] ?? [];
     state.drill[listKey] = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
     scheduleSave();
-  }
-
-  async function createTagFromQuery() {
-    const name = tagPicker.query.trim();
-    if (!name) return;
-    const tag = await tax.createTag(name);
-    if (!taxo.tags.some((t) => t.id === tag.id)) taxo.tags.push(tag);
-    if (!(state.drill.tags ?? []).includes(tag.id)) toggleId('tags', tag.id);
-    tagPicker.query = '';
-    renderTagPicker();
-    tagSlot.querySelector('[data-tagsearch]')?.focus();
-    toast(`Tag „${tag.name}“ angelegt`);
   }
 
   function renderAll() {
@@ -1340,21 +1303,7 @@ export async function mountEditor(root, drillId) {
       case 'duplicate': duplicateSelected(); break;
       case 'rotate': rotateSelected(Number(btn.dataset.delta)); break;
       case 'surface-menu': toggleSurfaceMenu(); break;
-      case 'tag-menu':
-        tagPicker.open = !tagPicker.open;
-        tagPicker.query = '';
-        renderTagPicker();
-        if (tagPicker.open) tagSlot.querySelector('[data-tagsearch]')?.focus();
-        break;
-      case 'toggle-tag':
-        toggleId('tags', btn.dataset.value);
-        renderTagPicker();
-        break;
-      case 'untag':
-        toggleId('tags', btn.dataset.value);
-        renderTagPicker();
-        break;
-      case 'create-tag': createTagFromQuery(); break;
+      case 'targets': changeTargets(); break;
       case 'toggle-team':
         toggleId('teams', btn.dataset.value);
         renderTeamPicker();
@@ -1438,11 +1387,6 @@ export async function mountEditor(root, drillId) {
 
   host.addEventListener('input', (event) => {
     const el = event.target;
-    if (el.dataset.tagsearch !== undefined) {
-      tagPicker.query = el.value;
-      renderTagOptions();
-      return;
-    }
     if (el.dataset.goalie) {
       state.drill.goalie[el.dataset.goalie] = el.value === '' ? null : Math.max(0, Number(el.value));
       scheduleSave();
@@ -1492,33 +1436,6 @@ export async function mountEditor(root, drillId) {
   document.addEventListener('keydown', onKeyDown);
 
 
-  // Eingabe in der Tag-Suche: Enter wählt den einzigen Treffer bzw. legt den Tag an
-  host.addEventListener('keydown', (event) => {
-    if (event.target.dataset?.tagsearch === undefined) return;
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      tagPicker.open = false;
-      renderTagPicker();
-      $('[data-ed="tag-menu"]').focus();
-      return;
-    }
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    const q = tagPicker.query.trim().toLowerCase();
-    if (!q) return;
-    const exact = taxo.tags.find((t) => t.name.toLowerCase() === q);
-    const hits = taxo.tags.filter((t) => t.name.toLowerCase().includes(q));
-    const pick = exact ?? (hits.length === 1 ? hits[0] : null);
-    if (pick) {
-      if (!(state.drill.tags ?? []).includes(pick.id)) toggleId('tags', pick.id);
-      tagPicker.query = '';
-      renderTagPicker();
-      tagSlot.querySelector('[data-tagsearch]')?.focus();
-    } else {
-      createTagFromQuery();
-    }
-  });
-
   // Deckkraft des Hintergrundbilds: live zeigen, ein Rückgängig-Schritt pro Zug
   let bgBefore = null;
   host.addEventListener('input', (event) => {
@@ -1535,8 +1452,9 @@ export async function mountEditor(root, drillId) {
   });
 
   renderAll();
-  renderTagPicker();
+  mountTagPicker($('[data-slot="tag-picker"]'), { taxo, getIds: () => state.drill.tags ?? [], toggle: (id) => toggleId('tags', id) });
   renderTeamPicker();
+  renderTargets();
   if (draft) session.markDirty(); else $('[data-ed="save"]').disabled = true;
 
   return () => {

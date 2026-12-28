@@ -1,5 +1,5 @@
 // Tags (in Gruppen) und Teams: anlegen, umbenennen, löschen, zusammenführen.
-// Drills speichern nur die IDs (drill.tags, drill.teams); Plans ein Team (plan.teamId).
+// Drills speichern nur die IDs (drill.tags, drill.teams); Plans Tags und ein Team (plan.tags, plan.teamId).
 
 import * as store from './store.js';
 import { uid } from './drill/model.js';
@@ -102,27 +102,31 @@ export async function createTag(name, groupId = null, color = null) {
 
 export const saveTag = (tag) => store.tags.put(tag);
 
-/** Drills, die eine Bedingung erfüllen, ändern und speichern. */
-async function updateDrills(test, change) {
-  const drills = (await store.drills.all()).filter(test);
-  drills.forEach(change);
-  if (drills.length) await store.drills.putAll(drills);
-  return drills.length;
+/** Drills oder Plans, die eine Bedingung erfüllen, ändern und speichern. */
+async function updateWhere(collection, test, change) {
+  const items = (await collection.all()).filter(test);
+  items.forEach(change);
+  if (items.length) await collection.putAll(items);
+}
+/** Tag in allen Drills und Plans ersetzen; targetId = null entfernt ihn. */
+async function replaceTag(tagId, targetId) {
+  for (const collection of [store.drills, store.plans]) {
+    await updateWhere(collection, (x) => x.tags?.includes(tagId), (x) => {
+      x.tags = [...new Set(x.tags.map((t) => (t === tagId ? targetId : t)).filter(Boolean))];
+    });
+  }
 }
 
 export async function deleteTag(tagId) {
-  await updateDrills((d) => d.tags?.includes(tagId), (d) => { d.tags = d.tags.filter((t) => t !== tagId); });
+  await replaceTag(tagId, null);
   await store.tags.remove(tagId);
 }
 
-/** Tag `sourceId` in `targetId` aufgehen lassen: Drills bekommen den Ziel-Tag, die Quelle verschwindet. */
+/** Tag `sourceId` in `targetId` aufgehen lassen: Drills und Plans bekommen den Ziel-Tag, die Quelle verschwindet. */
 export async function mergeTags(sourceId, targetId) {
-  if (sourceId === targetId) return 0;
-  const count = await updateDrills((d) => d.tags?.includes(sourceId), (d) => {
-    d.tags = [...new Set(d.tags.map((t) => (t === sourceId ? targetId : t)))];
-  });
+  if (sourceId === targetId) return;
+  await replaceTag(sourceId, targetId);
   await store.tags.remove(sourceId);
-  return count;
 }
 
 // ── Gruppen ─────────────────────────────────────────────────────────────
@@ -155,10 +159,8 @@ export async function createTeam(name, color) {
 export const saveTeam = (team) => store.teams.put(team);
 
 export async function deleteTeam(teamId) {
-  await updateDrills((d) => d.teams?.includes(teamId), (d) => { d.teams = d.teams.filter((t) => t !== teamId); });
-  const plans = (await store.plans.all()).filter((p) => p.teamId === teamId);
-  plans.forEach((p) => { p.teamId = null; });
-  if (plans.length) await store.plans.putAll(plans);
+  await updateWhere(store.drills, (d) => d.teams?.includes(teamId), (d) => { d.teams = d.teams.filter((t) => t !== teamId); });
+  await updateWhere(store.plans, (p) => p.teamId === teamId, (p) => { p.teamId = null; });
   await store.teams.remove(teamId);
 }
 

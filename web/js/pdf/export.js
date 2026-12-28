@@ -6,7 +6,9 @@ import { icon } from '../icons.js';
 import { canEdit } from '../license.js';
 import { canShareFile, isIos, saveFile, shareFile } from '../save-file.js';
 import { esc, toast } from '../ui.js';
-import { LOGO_SRC, autoPerPage, buildPages } from './layout.js';
+import * as store from '../store.js';
+import { arrangeLayer, mountArrange, savedBoxes, slotBoxes } from './arrange.js';
+import { LOGO_SRC, MAX_PER_PAGE, autoPerPage, buildPages } from './layout.js';
 import { svgToPdf } from './svg-to-pdf.js';
 import { PdfWriter } from './writer.js';
 
@@ -92,15 +94,21 @@ export async function pagesToPdf(sheets, title) {
 
 const safeName = (text) => String(text).replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) || 'CoachD';
 
-const LAYOUTS = [['auto', 'Automatisch'], ['1', '1 pro Seite'], ['2', '2 pro Seite'], ['3', '3 pro Seite']];
+const LAYOUTS = [['auto', 'Automatisch'], ['1', '1 pro Seite'], ['2', '2 pro Seite'], ['3', '3 pro Seite'],
+  ['4', '4 pro Seite'], ['6', '6 pro Seite'], ['all', 'Alles auf 1 Seite']];
+const LAYOUT_KEY = 'pdfLayout'; // zuletzt gewähltes Layout
 
 /**
  * doc: Inhalt aus planDoc/drillDoc; fileName ohne Endung.
- * allowLayout: Auswahl 1/2/3 pro Seite anbieten (bei Plans).
+ * allowLayout: Auswahl „… pro Seite“ anbieten (bei Plans).
+ * onArrange(boxes | null): „Selbst anordnen“ anbieten; bekommt die Plätze zum Speichern (null = zurückgesetzt).
  * print: über das Drucken-Symbol geöffnet – „Drucken“ ist dann der Haupt-Knopf.
  */
-export function openPdfExport({ doc, fileName, allowLayout = false, onClose = null, print = false, title = print ? 'Drucken' : 'PDF-Export' }) {
-  let layout = 'auto';
+export function openPdfExport({ doc, fileName, allowLayout = false, onArrange = null, onClose = null, print = false, title = print ? 'Drucken' : 'PDF-Export' }) {
+  let boxes = allowLayout ? savedBoxes(doc.blocks) : null; // selbst angeordnete Plätze
+  const boxHistory = [];
+  let layout = boxes ? 'custom' : 'auto';
+  const layouts = boxes || (onArrange && doc.blocks.length) ? [...LAYOUTS, ['custom', 'Selbst anordnen']] : LAYOUTS;
   // Auf dem iPad ist „Sichern“ schon das Teilen-Menü
   const canShare = !isIos() && canShareFile(new File([''], 'test.pdf', { type: 'application/pdf' }));
 
@@ -110,7 +118,7 @@ export function openPdfExport({ doc, fileName, allowLayout = false, onClose = nu
     <header class="pdf-export__bar">
       <div class="pdf-export__titles"><h2 class="pdf-export__title" id="pdf-title">${esc(title)}</h2>
         <div class="pdf-export__info" data-pdf="info"></div></div>
-      ${allowLayout ? `<div class="pdf-export__layouts" role="group" aria-label="Layout">${LAYOUTS.map(([v, l]) =>
+      ${allowLayout ? `<div class="pdf-export__layouts" role="group" aria-label="Layout">${layouts.map(([v, l]) =>
         `<button type="button" class="chip" data-layout="${v}" aria-pressed="${v === layout}">${esc(l)}</button>`).join('')}</div>` : ''}
       <div class="pdf-export__actions">
         <button type="button" class="btn btn--secondary" data-pdf="close">Schließen</button>
@@ -120,6 +128,10 @@ export function openPdfExport({ doc, fileName, allowLayout = false, onClose = nu
       </div>
     </header>
     ${canEdit() ? `<section class="pdf-export__branding" aria-label="Branding"><h3 class="pdf-export__branding-title">Dein Branding</h3>${brandingFields()}</section>` : ''}
+    ${onArrange ? `<section class="pdf-export__arrange" data-pdf="arrange" aria-label="Selbst anordnen" hidden>
+      <p>Drill ziehen zum Verschieben, auf einen anderen ziehen zum Tauschen. Ecke unten rechts: Größe ändern.</p>
+      <button type="button" class="btn btn--secondary btn--sm" data-arrange-do="undo">${icon('undo', 16)}<span>Rückgängig</span></button>
+      <button type="button" class="btn btn--secondary btn--sm" data-arrange-do="reset">Zurücksetzen</button></section>` : ''}
     <div class="pdf-export__pages" data-pdf="pages"></div>
   </div>`;
   const pageStyle = document.createElement('style');
@@ -128,15 +140,37 @@ export function openPdfExport({ doc, fileName, allowLayout = false, onClose = nu
   const pagesEl = overlay.querySelector('[data-pdf="pages"]');
   const infoEl = overlay.querySelector('[data-pdf="info"]');
 
+  function perPageOf(value) {
+    const count = doc.blocks.length;
+    return value === 'auto' ? autoPerPage(count) : value === 'all' ? Math.max(1, Math.min(count, MAX_PER_PAGE)) : Number(value);
+  }
+
   function render() {
-    const perPage = layout === 'auto' ? autoPerPage(doc.blocks.length) : Number(layout);
-    const pages = buildPages(doc, perPage);
-    pagesEl.innerHTML = pages.map((p) => `<div class="pdf-sheet${p.width > p.height ? ' is-landscape' : ''}">${p.svg}</div>`).join('');
+    const custom = layout === 'custom';
+    const editing = custom && Boolean(onArrange);
+    const perPage = custom ? 0 : perPageOf(layout);
+    const pages = buildPages(doc, perPage, custom ? boxes : null);
+    pagesEl.innerHTML = pages.map((p, i) => `<div class="pdf-sheet${p.width > p.height ? ' is-landscape' : ''}">${p.svg}${editing ? arrangeLayer(p, i, boxes, doc.blocks) : ''}</div>`).join('')
+      + (editing ? `<div class="arrange-new" data-page="${pages.length}">Hierher ziehen für eine neue Seite</div>` : '');
+    if (onArrange) {
+      overlay.querySelector('[data-pdf="arrange"]').hidden = !custom;
+      overlay.querySelector('[data-arrange-do="undo"]').disabled = !boxHistory.length;
+    }
     const landscape = pages.filter((p) => p.width > p.height).length;
     pageStyle.textContent = `@page { size: A4 ${landscape === pages.length ? 'landscape' : 'portrait'}; margin: 0; }`;
     overlay.classList.toggle('is-print-mixed', landscape > 0 && landscape < pages.length);
     const auto = layout === 'auto' && allowLayout ? ` (${perPage} pro Seite)` : '';
     infoEl.textContent = `DIN A4 · ${pages.length} ${pages.length === 1 ? 'Seite' : 'Seiten'}${auto}`;
+  }
+
+  let layoutChosen = false;
+  function setLayout(value) {
+    layoutChosen = true;
+    // Beim ersten Mal geht es von dem aus, was gerade zu sehen ist
+    if (value === 'custom' && !boxes) boxes = slotBoxes(doc.blocks.map((b) => b.id), perPageOf(layout));
+    layout = value;
+    for (const c of overlay.querySelectorAll('[data-layout]')) c.setAttribute('aria-pressed', String(c.dataset.layout === value));
+    render();
   }
 
   let brandTimer = null;
@@ -147,6 +181,16 @@ export function openPdfExport({ doc, fileName, allowLayout = false, onClose = nu
     const top = pagesEl.scrollTop;
     render();
     pagesEl.scrollTop = top;
+  }
+
+  function setBoxes(next, focusId = null) {
+    boxes = next;
+    onArrange(next);
+    refresh();
+    if (focusId) pagesEl.querySelector(`[data-arrange="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
+  }
+  if (onArrange) {
+    mountArrange(pagesEl, { getBoxes: () => boxes, onChange: (next, id) => { boxHistory.push(boxes); setBoxes(next, id); } });
   }
 
   let busy = false;
@@ -198,18 +242,31 @@ export function openPdfExport({ doc, fileName, allowLayout = false, onClose = nu
   overlay.addEventListener('click', (event) => {
     const chip = event.target.closest('[data-layout]');
     if (chip) {
-      layout = chip.dataset.layout;
-      for (const c of overlay.querySelectorAll('[data-layout]')) c.setAttribute('aria-pressed', String(c === chip));
-      render();
+      setLayout(chip.dataset.layout);
+      if (layout === 'custom') return; // die Anordnung gehört zum Plan, nicht zur Voreinstellung
+      store.meta.set(LAYOUT_KEY, layout).catch(console.error);
       return;
     }
-    const btn = event.target.closest('[data-pdf]');
+    const arrange = event.target.closest('[data-arrange-do]')?.dataset.arrangeDo;
+    if (arrange === 'undo' && boxHistory.length) setBoxes(boxHistory.pop());
+    if (arrange === 'reset') {
+      boxHistory.length = 0;
+      boxes = null;
+      onArrange(null);
+      setLayout('auto');
+    }
+    const btn = event.target.closest('button[data-pdf]');
     if (!btn) return;
     if (btn.dataset.pdf === 'close') close();
     else run(btn.dataset.pdf);
   });
 
   render();
+  if (allowLayout && layout !== 'custom') {
+    store.meta.get(LAYOUT_KEY).then((saved) => {
+      if (!layoutChosen && overlay.isConnected && saved !== layout && LAYOUTS.some(([v]) => v === saved)) setLayout(saved);
+    }).catch(console.error);
+  }
   if (canEdit()) {
     // Beim Tippen erst nach einer kurzen Pause neu zeichnen (lange Pläne)
     let first = true;

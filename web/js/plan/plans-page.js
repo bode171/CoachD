@@ -1,9 +1,11 @@
-// Plan-Übersicht: Plans nach Datum, Vorlagen, Suche, Team-Filter, Kartenmenü.
+// Plan-Übersicht: Plans nach Datum, Vorlagen, Suche, Filter (Teams, Tags), Kartenmenü.
+// Mehrfachauswahl: vielen Plans auf einmal Tags zuweisen oder entfernen.
 
 import { icon } from '../icons.js';
 import * as store from '../store.js';
 import * as tax from '../taxonomy.js';
 import { sharePlan } from '../exchange.js';
+import { assignTags, tagFilterChips, tagPills } from '../tag-tools.js';
 import {
   button, confirmDialog, emptyState, esc, formDialog, page, searchField, toast,
 } from '../ui.js';
@@ -14,7 +16,7 @@ import {
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
-const view = { tab: 'plans', q: '', team: '' };
+const view = { tab: 'plans', q: '', team: '', tags: new Set() };
 
 const openPlan = (plan) => { location.hash = `#/plan/${encodeURIComponent(plan.id)}`; };
 
@@ -64,11 +66,13 @@ export const plansPage = {
 
   async mount(root) {
     const slot = root.querySelector('[data-slot="plans"]');
-    const [{ teams }, allDrills] = await Promise.all([tax.load(), store.drills.all()]);
+    const [taxo, allDrills] = await Promise.all([tax.load(), store.drills.all()]);
+    const { tags, teams } = taxo;
     let plans = await store.plans.all();
     const teamById = new Map(teams.map((t) => [t.id, t]));
     const drillIds = new Set(allDrills.map((d) => d.id));
     if (view.team && !teamById.has(view.team)) view.team = '';
+    for (const id of [...view.tags]) if (!tags.some((t) => t.id === id)) view.tags.delete(id);
 
     if (!plans.length) {
       slot.outerHTML = `<div class="card card--fill">${emptyState({
@@ -83,12 +87,27 @@ export const plansPage = {
 
     const tabChip = (value, label) =>
       `<button type="button" class="chip" data-pl="tab" data-value="${value}" aria-pressed="${view.tab === value}">${esc(label)}</button>`;
-    const teamChips = teams.map((t) => `<button type="button" class="chip chip--tag" data-pl="team" data-value="${esc(t.id)}" `
+    const teamChips = () => teams.map((t) => `<button type="button" class="chip chip--tag" data-pl="team" data-value="${esc(t.id)}" `
       + `aria-pressed="${view.team === t.id}" style="--tag:${esc(t.color)}"><span class="chip__dot"></span>${esc(t.name)}</button>`).join('');
     slot.innerHTML = `<div class="library"><div class="toolbar">${searchField('Plans durchsuchen')}`
       + `<div class="chips">${tabChip('plans', 'Alle Plans')}${tabChip('templates', 'Vorlagen')}</div>`
-      + (teams.length ? `<div class="chips">${teamChips}</div>` : '')
-      + '</div><div data-slot="plan-list"></div></div>';
+      + `<button type="button" class="btn btn--secondary btn--sm plan-select" data-pl="select-mode">${icon('check', 16)}<span>Auswählen</span></button>`
+      + '</div><div class="filters" data-slot="filters"></div><div class="library__count" data-slot="count"></div>'
+      + '<div data-slot="plan-list"></div><div class="select-bar" data-slot="select-bar" hidden></div></div>';
+    const filterBox = slot.querySelector('[data-slot="filters"]');
+    const countEl = slot.querySelector('[data-slot="count"]');
+    const selectBar = slot.querySelector('[data-slot="select-bar"]');
+    function renderFilters() {
+      const filterRow = (label, content) => `<div class="filter-row"><span class="filter-row__label">${label}</span><div class="filter-row__items">${content}</div></div>`;
+      filterBox.hidden = !teams.length && !tags.length;
+      filterBox.innerHTML = (teams.length ? filterRow('Teams', `<div class="chips">${teamChips()}</div>`) : '')
+        + (tags.length ? filterRow('Tags', tagFilterChips(taxo, view.tags, 'data-pl="tag"')) : '')
+        + (view.team || view.tags.size ? filterRow('', '<button type="button" class="btn btn--ghost btn--sm" data-pl="reset">Filter zurücksetzen</button>') : '');
+    }
+
+    // Mehrfachauswahl
+    let selecting = false;
+    const picked = new Set();
     const list = slot.querySelector('[data-slot="plan-list"]');
     const search = slot.querySelector('input[type="search"]');
     search.value = view.q;
@@ -101,26 +120,64 @@ export const plansPage = {
       const minutes = plan.iceTime ? `${total} von ${plan.iceTime} Min.` : `${total} Min.`;
       const over = plan.iceTime && total > plan.iceTime;
       const meta = [time, `${count} ${count === 1 ? 'Drill' : 'Drills'}`].filter(Boolean).join(' · ');
-      return `<div class="plan-row-wrap"><a class="plan-row" href="#/plan/${encodeURIComponent(plan.id)}">${dateBlock(plan)}`
+      const isPicked = picked.has(plan.id);
+      const pills = tagPills(plan.tags, taxo, 5);
+      return `<div class="plan-row-wrap${isPicked ? ' is-picked' : ''}"><a class="plan-row" href="#/plan/${encodeURIComponent(plan.id)}" data-pl="open" data-id="${esc(plan.id)}"`
+        + `${selecting ? ` role="checkbox" aria-checked="${isPicked}"` : ''}>`
+        + (selecting ? `<span class="pick-mark${isPicked ? ' is-on' : ''}" aria-hidden="true">${isPicked ? icon('check', 16) : ''}</span>` : '')
+        + dateBlock(plan)
         + `<div class="plan-row__main"><div class="plan-row__name">${esc(plan.name || 'Ohne Namen')}</div>`
-        + `<div class="plan-row__meta">${team ? `<span class="team-dot" style="background:${esc(team.color)}"></span>${esc(team.name)} · ` : ''}${esc(meta)}</div></div>`
+        + `<div class="plan-row__meta">${team ? `<span class="team-dot" style="background:${esc(team.color)}"></span>${esc(team.name)} · ` : ''}${esc(meta)}</div>${pills ? `<div class="plan-row__tags">${pills}</div>` : ''}</div>`
         + `<div class="plan-row__minutes${over ? ' is-over' : ''}">${esc(minutes)}</div></a>`
-        + `<button type="button" class="drill-card__menu plan-row__menu" data-pl="menu" data-id="${esc(plan.id)}" aria-label="Mehr zu ${esc(plan.name)}" aria-haspopup="menu">${icon('more', 18)}</button></div>`;
+        + (selecting ? '' : `<button type="button" class="drill-card__menu plan-row__menu" data-pl="menu" data-id="${esc(plan.id)}" aria-label="Mehr zu ${esc(plan.name)}" aria-haspopup="menu">${icon('more', 18)}</button>`)
+        + '</div>';
+    }
+
+    const inTab = () => plans.filter((p) => (view.tab === 'templates' ? p.isTemplate : !p.isTemplate));
+    function visible() {
+      const q = view.q.trim().toLowerCase();
+      const shown = inTab()
+        .filter((p) => [...view.tags].every((id) => p.tags?.includes(id)))
+        .filter((p) => !view.team || p.teamId === view.team)
+        .filter((p) => !q || [p.name, p.notes, teamById.get(p.teamId)?.name, ...tags.filter((t) => p.tags?.includes(t.id)).map((t) => t.name)].filter(Boolean).join(' ').toLowerCase().includes(q));
+      if (view.tab === 'templates') shown.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      else shown.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      return shown;
     }
 
     function update() {
-      const q = view.q.trim().toLowerCase();
-      const shown = plans
-        .filter((p) => (view.tab === 'templates' ? p.isTemplate : !p.isTemplate))
-        .filter((p) => !view.team || p.teamId === view.team)
-        .filter((p) => !q || [p.name, p.notes, teamById.get(p.teamId)?.name].filter(Boolean).join(' ').toLowerCase().includes(q));
-      if (view.tab === 'templates') shown.sort((a, b) => a.name.localeCompare(b.name, 'de'));
-      else shown.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      const shown = visible();
+      const total = inTab().length;
+      const noun = view.tab === 'templates' ? ['Vorlage', 'Vorlagen'] : ['Plan', 'Plans'];
+      countEl.textContent = `${shown.length < total ? `${shown.length} von ` : ''}${total} ${total === 1 ? noun[0] : noun[1]}`;
       list.innerHTML = shown.length
         ? `<div class="plan-list">${shown.map(row).join('')}</div>`
-        : `<p class="list-empty">${view.tab === 'templates'
+        : `<p class="list-empty">${view.tab === 'templates' && !total
           ? 'Noch keine Vorlagen. Öffne einen Plan und wähle „Als Vorlage sichern“.'
-          : 'Keine passenden Plans.'}</p>`;
+          : `Keine passenden ${noun[1]}.`}</p>`;
+      const btn = slot.querySelector('[data-pl="select-mode"]');
+      btn.setAttribute('aria-pressed', String(selecting));
+      btn.querySelector('span').textContent = selecting ? 'Fertig' : 'Auswählen';
+      selectBar.hidden = !selecting;
+      if (!selecting) return;
+      const allPicked = shown.length > 0 && shown.every((p) => picked.has(p.id));
+      selectBar.innerHTML = `<span class="select-bar__count">${picked.size ? `${picked.size} ausgewählt` : `${noun[1]} antippen zum Auswählen`}</span>`
+        + `<button type="button" class="btn btn--ghost btn--sm" data-pl="pick-all">${allPicked ? 'Keine' : `Alle ${shown.length}`}</button>`
+        + `<button type="button" class="btn btn--primary btn--sm" data-pl="bulk-tags"${picked.size ? '' : ' disabled'}>${icon('tag', 16)}<span>Tags zuweisen …</span></button>`;
+    }
+
+    function setSelecting(on) {
+      selecting = on;
+      picked.clear();
+      closeMenu();
+      update();
+    }
+
+    async function bulkTags() {
+      const items = plans.filter((p) => picked.has(p.id));
+      if (!(await assignTags({ items, noun: ['Plan', 'Plans'], collection: store.plans, taxo }))) return;
+      renderFilters();
+      update();
     }
 
     // ── Menü ──
@@ -181,14 +238,41 @@ export const plansPage = {
       switch (el.dataset.pl) {
         case 'tab':
           view.tab = value;
+          picked.clear();
           for (const c of slot.querySelectorAll('[data-pl="tab"]')) c.setAttribute('aria-pressed', String(c === el));
           update();
           break;
         case 'team':
           view.team = view.team === value ? '' : value;
-          for (const c of slot.querySelectorAll('[data-pl="team"]')) c.setAttribute('aria-pressed', String(c.dataset.value === view.team));
+          renderFilters();
           update();
           break;
+        case 'tag':
+          if (view.tags.has(value)) view.tags.delete(value); else view.tags.add(value);
+          renderFilters();
+          update();
+          break;
+        case 'reset':
+          view.team = '';
+          view.tags.clear();
+          renderFilters();
+          update();
+          break;
+        case 'open':
+          if (!selecting) return; // normal: Plan öffnen
+          event.preventDefault();
+          if (picked.has(id)) picked.delete(id); else picked.add(id);
+          update();
+          break;
+        case 'select-mode': setSelecting(!selecting); break;
+        case 'pick-all': {
+          const shown = visible();
+          if (shown.every((p) => picked.has(p.id))) picked.clear();
+          else for (const p of shown) picked.add(p.id);
+          update();
+          break;
+        }
+        case 'bulk-tags': bulkTags(); break;
         case 'menu':
           event.preventDefault();
           if (menu?.dataset.for === id) closeMenu(); else openMenu(el);
@@ -200,11 +284,15 @@ export const plansPage = {
     }
 
     const onOutside = (event) => { if (menu && !event.target.closest('.popover-menu, [data-pl="menu"]')) closeMenu(); };
-    const onKey = (event) => { if (event.key === 'Escape') closeMenu(); };
+    const onKey = (event) => {
+      if (event.key !== 'Escape' || document.querySelector('.dialog-backdrop')) return;
+      if (menu) closeMenu(); else if (selecting) setSelecting(false);
+    };
     slot.addEventListener('click', onClick);
     search.addEventListener('input', () => { view.q = search.value; update(); });
     document.addEventListener('pointerdown', onOutside);
     document.addEventListener('keydown', onKey);
+    renderFilters();
     update();
     return () => {
       closeMenu();

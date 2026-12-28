@@ -85,7 +85,7 @@ export async function decodeFile(bytes) {
 // ── Exportieren ──
 async function taxonomyFor(drills, plan) {
   const taxo = await tax.load();
-  const tagIds = new Set(drills.flatMap((d) => d.tags ?? []));
+  const tagIds = new Set([...drills, plan].flatMap((x) => x?.tags ?? []));
   const teamIds = new Set([...drills.flatMap((d) => d.teams ?? []), plan?.teamId].filter(Boolean));
   const groupName = (id) => taxo.groups.find((g) => g.id === id);
   return {
@@ -182,7 +182,7 @@ async function askConflict(label, existing, incoming, remaining) {
   return { choice: result.action === 'copy' ? 'copy' : 'replace', all: result.values.all === '1' };
 }
 
-const comparable = (obj) => JSON.stringify({ ...obj, updatedAt: undefined, createdAt: undefined });
+const comparable = (obj) => JSON.stringify({ ...obj, tags: obj.tags?.length ? obj.tags : undefined, updatedAt: undefined, createdAt: undefined });
 
 /**
  * Inhalt einer Datei übernehmen. Erst alle Rückfragen, dann schreiben –
@@ -202,7 +202,7 @@ export async function importPayload(payload) {
     drill: (d) => ({ ...d,
       tags: (d.tags ?? []).map((id) => tagMap.get(id)).filter(Boolean),
       teams: (d.teams ?? []).map((id) => teamMap.get(id)).filter(Boolean) }),
-    plan: (p) => ({ ...p, teamId: p.teamId ? teamMap.get(p.teamId) ?? null : null }),
+    plan: (p) => ({ ...p, ...(p.tags && { tags: p.tags.map((id) => tagMap.get(id)).filter(Boolean) }), teamId: p.teamId ? teamMap.get(p.teamId) ?? null : null }),
   });
   const preview = mapper(await mapTaxonomy(payload, false));
   const comparableIncoming = (e) => comparable(e.type === 'drill' ? preview.drill(e.item) : preview.plan(e.item));

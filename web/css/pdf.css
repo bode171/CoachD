@@ -35,6 +35,39 @@
 /* Gleiche Schrift wie im PDF, auch in den Zeichnungen */
 .pdf-page text { font-family: Helvetica, Arial, sans-serif; }
 
+/* Selbst anordnen: Griffe über den Seiten (die Seiten sind immer weiß, daher feste Töne aus --accent) */
+.pdf-export__arrange {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px;
+  background: var(--accent-tint); border-bottom: 1px solid var(--separator); font-size: var(--fs-caption);
+}
+.pdf-export__arrange[hidden] { display: none; }
+.pdf-export__arrange p { flex: 1 1 260px; margin: 0; }
+.pdf-export__arrange .btn { gap: 6px; }
+.pdf-sheet { position: relative; }
+.pdf-sheet.is-source { z-index: 2; }
+.arrange-layer { position: absolute; }
+.arrange-block { position: absolute; border-radius: 6px; outline: 1.5px dashed var(--accent-light); outline-offset: 3px; cursor: grab; }
+.arrange-block:hover, .arrange-block:focus { z-index: 1; outline: 2px solid var(--accent); }
+.arrange-block.is-target { outline: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.arrange-block.is-moving { opacity: 0.35; }
+.arrange-block__move, .arrange-block__size { position: absolute; display: grid; place-items: center; touch-action: none; }
+.arrange-block__move {
+  left: 50%; bottom: -14px; width: 44px; height: 24px; margin-left: -22px; border-radius: 12px;
+  background: var(--accent); color: #FFFFFF; cursor: grab;
+}
+.arrange-block__move .icon { transform: rotate(90deg); }
+.arrange-block__size { right: -14px; bottom: -14px; width: 28px; height: 28px; cursor: nwse-resize; }
+.arrange-block__size::after { content: ''; width: 14px; height: 14px; border: 2px solid #FFFFFF; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.arrange-mark { position: absolute; border-radius: 6px; background: color-mix(in srgb, var(--accent) 16%, transparent); border: 2px solid var(--accent); pointer-events: none; }
+.arrange-mark[hidden] { display: none; }
+.arrange-ghost { position: absolute; z-index: 3; overflow: hidden; border-radius: 6px; background: #FFFFFF; box-shadow: var(--shadow-float); opacity: 0.88; pointer-events: none; }
+.is-dragging, .is-dragging .arrange-block { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.arrange-new {
+  flex: 0 0 auto; width: min(100%, 820px); padding: 36px 16px; border: 2px dashed var(--separator); border-radius: var(--radius-m);
+  color: var(--text-2); text-align: center;
+}
+.arrange-new.is-target { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+
 @media (max-width: 700px) {
   .pdf-export__panel { inset: 0; border-radius: 0; }
   .pdf-export__layouts { order: 3; flex-basis: 100%; justify-content: flex-start; }
@@ -42,6 +75,10 @@
 @media (pointer: coarse) {
   .pdf-export__layouts .chip, .pdf-export__branding .btn, .pdf-export__branding .input { height: 44px; }
   .pdf-export__branding-title { line-height: 44px; }
+  .pdf-export__arrange .btn { min-height: 44px; }
+  .arrange-block__move { width: 64px; height: 44px; margin-left: -32px; bottom: -24px; border-radius: 22px; background: none; }
+  .arrange-block__move .icon { width: 44px; height: 24px; padding: 3px 0; border-radius: 12px; background: var(--accent); transform: none; }
+  .arrange-block__size { right: -22px; bottom: -22px; width: 44px; height: 44px; }
 }
 
 /* Drucken: nur die Seiten, jede randlos auf ihrem eigenen A4-Blatt. Die Blatt-Ausrichtung (@page) setzt export.js:
@@ -51,7 +88,7 @@
   html:has(.pdf-export), body:has(> .pdf-export) { height: auto; overflow: visible; background: #FFFFFF; }
   .dialog-backdrop.pdf-export { position: static; background: none; animation: none; }
   .pdf-export__panel { position: static; display: block; border-radius: 0; background: none; box-shadow: none; overflow: visible; animation: none; }
-  .pdf-export__bar, .pdf-export__branding { display: none; }
+  .pdf-export__bar, .pdf-export__branding, .pdf-export__arrange, .arrange-layer, .arrange-new { display: none; }
   .pdf-export__pages { display: block; padding: 0; overflow: visible; }
   .pdf-sheet, .pdf-sheet.is-landscape { width: 210mm; height: 296.5mm; box-shadow: none; overflow: hidden; break-inside: avoid; }
   .pdf-sheet.is-landscape { width: 297mm; height: 209.5mm; }

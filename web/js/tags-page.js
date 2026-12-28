@@ -29,28 +29,33 @@ export const tagsPage = {
   async mount(root) {
     const slot = root.querySelector('[data-slot="tax"]');
     let data = null;
-    let tagCount = new Map();
+    let tagDrills = new Map();
+    let tagPlans = new Map();
     let teamDrills = new Map();
     let teamPlans = new Map();
 
     async function refresh() {
       data = await tax.load();
       const [drills, plans] = await Promise.all([store.drills.all(), store.plans.all()]);
-      tagCount = new Map();
+      tagDrills = new Map();
+      tagPlans = new Map();
       teamDrills = new Map();
       teamPlans = new Map();
       for (const d of drills) {
-        for (const t of d.tags ?? []) tagCount.set(t, (tagCount.get(t) ?? 0) + 1);
+        for (const t of d.tags ?? []) tagDrills.set(t, (tagDrills.get(t) ?? 0) + 1);
         for (const t of d.teams ?? []) teamDrills.set(t, (teamDrills.get(t) ?? 0) + 1);
       }
-      for (const p of plans) if (p.teamId) teamPlans.set(p.teamId, (teamPlans.get(p.teamId) ?? 0) + 1);
+      for (const p of plans) {
+        for (const t of p.tags ?? []) tagPlans.set(t, (tagPlans.get(t) ?? 0) + 1);
+        if (p.teamId) teamPlans.set(p.teamId, (teamPlans.get(p.teamId) ?? 0) + 1);
+      }
       render();
     }
 
     const tagChip = (tag) => `<button type="button" class="tag-chip" data-tax="edit-tag" data-id="${esc(tag.id)}" `
       + `style="--tag:${esc(tax.tagColor(tag, data.groups))}" title="Tag bearbeiten">`
       + `<span class="tag-chip__dot"></span>${esc(tag.name)}`
-      + `<span class="tag-chip__count">${tagCount.get(tag.id) ?? 0}</span></button>`;
+      + `<span class="tag-chip__count">${(tagDrills.get(tag.id) ?? 0) + (tagPlans.get(tag.id) ?? 0)}</span></button>`;
 
     function groupSection(group, tags) {
       const head = group
@@ -123,25 +128,27 @@ export const tagsPage = {
       const tag = data.tags.find((t) => t.id === id);
       if (!tag) return;
       const others = data.tags.filter((t) => t.id !== id);
-      const used = tagCount.get(id) ?? 0;
+      const d = tagDrills.get(id) ?? 0;
+      const p = tagPlans.get(id) ?? 0;
+      const used = [d && plural(d, 'Drill', 'Drills'), p && plural(p, 'Plan', 'Plans')].filter(Boolean).join(' und ');
       const merge = others.length
         ? `<div class="field"><label class="field__label" for="dlg-merge">Zusammenführen mit</label>`
           + `<select class="input" id="dlg-merge" name="mergeInto"><option value="">– nicht zusammenführen –</option>`
           + others.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')
-          + `</select><span class="field__hint">„${esc(tag.name)}“ verschwindet, seine Drills bekommen den gewählten Tag.</span></div>`
+          + `</select><span class="field__hint">„${esc(tag.name)}“ verschwindet, seine Drills und Plans bekommen den gewählten Tag.</span></div>`
         : '';
       const res = await formDialog({
         title: 'Tag bearbeiten',
         body: nameField(tag.name, 'Name') + groupSelect(tag.groupId)
           + colorField('color', [GROUP_COLOR, ...tax.PALETTE], tag.color ?? '') + merge
-          + `<p class="dialog__note">${used ? `Verwendet in ${plural(used, 'Drill', 'Drills')}.` : 'Noch in keinem Drill verwendet.'}</p>`,
+          + `<p class="dialog__note">${used ? `Verwendet in ${used}.` : 'Noch nirgends verwendet.'}</p>`,
         extra: [{ label: 'Löschen', value: 'delete', variant: 'destructive-soft' }],
       });
       if (!res) return;
       if (res.action === 'delete') {
         const ok = await confirmDialog({
           title: `Tag „${tag.name}“ löschen?`,
-          message: used ? `Er wird aus ${plural(used, 'Drill', 'Drills')} entfernt. Die Drills selbst bleiben.` : 'Er wird in keinem Drill verwendet.',
+          message: used ? `Er wird aus ${used} entfernt. Drills und Plans selbst bleiben.` : 'Er wird nirgends verwendet.',
           confirmLabel: 'Löschen',
           danger: true,
         });
@@ -155,7 +162,7 @@ export const tagsPage = {
         const target = data.tags.find((t) => t.id === res.values.mergeInto);
         const ok = await confirmDialog({
           title: `„${tag.name}“ mit „${target.name}“ zusammenführen?`,
-          message: `${used ? `${plural(used, 'Drill', 'Drills')} bekommen „${target.name}“. ` : ''}„${tag.name}“ wird danach gelöscht.`,
+          message: `${used ? `Betrifft ${used}. ` : ''}„${tag.name}“ wird danach gelöscht.`,
           confirmLabel: 'Zusammenführen',
         });
         if (!ok) return;

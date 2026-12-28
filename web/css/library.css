@@ -159,6 +159,7 @@
   border-radius: var(--radius-l);
   background: var(--bg-sidebar);
 }
+.filters[hidden] { display: none; }
 .filter-row { display: flex; align-items: flex-start; gap: 14px; }
 .filter-row__label {
   flex: none;
@@ -241,7 +242,7 @@
 .popover-menu .is-danger { color: var(--danger); }
 @media (pointer: coarse) { .popover-menu button { min-height: 44px; } }
 
-/* ── Tag-Auswahl im Drill-Editor ── */
+/* ── Tag-Auswahl im Drill- und Plan-Editor ── */
 .tag-picker__chosen { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag-picker__add {
   display: inline-flex;
@@ -309,7 +310,7 @@ body.is-file-over::after {
   pointer-events: none; opacity: 0.95;
 }
 
-/* ── Mehrfachauswahl (Drills) ─────────────────────────────────────────── */
+/* ── Mehrfachauswahl (Drills, Plans) ─────────────────────────────────────────── */
 [data-slot="tag-filters"] { display: contents; }
 .pick-mark {
   position: absolute;

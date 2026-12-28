@@ -121,6 +121,7 @@ async function mergeInto(b) {
     tags: (d.tags ?? []).map((id) => tagMap.get(id)).filter(Boolean),
     teams: (d.teams ?? []).map((id) => teamMap.get(id)).filter(Boolean) }));
   const plans = await pick(b.plans, store.plans, (p) => ({ ...structuredClone(p),
+    tags: (p.tags ?? []).map((id) => tagMap.get(id)).filter(Boolean),
     teamId: p.teamId ? teamMap.get(p.teamId) ?? null : null }));
   return { drills, plans };
 }

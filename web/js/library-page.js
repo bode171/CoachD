@@ -6,9 +6,9 @@ import { icon } from './icons.js';
 import * as store from './store.js';
 import * as tax from './taxonomy.js';
 import { shareDrill } from './exchange.js';
-import { requireEdit } from './license.js';
+import { assignTags, tagFilterChips, tagPills } from './tag-tools.js';
 import {
-  button, confirmDialog, emptyState, esc, formDialog, page, searchField, toast,
+  button, confirmDialog, emptyState, esc, page, searchField, toast,
 } from './ui.js';
 import {
   AGE_GROUPS, SURFACES, newStep, surfaceLabel, uid,
@@ -62,13 +62,14 @@ export const libraryPage = {
 
   async mount(root) {
     const slot = root.querySelector('[data-slot="drill-library"]');
-    const [{ groups, tags, teams }, plans] = await Promise.all([tax.load(), store.plans.all()]);
+    const [taxo, plans] = await Promise.all([tax.load(), store.plans.all()]);
+    const { tags, teams } = taxo;
     let all = await store.drills.all();
     const usage = tax.drillUsage(plans);
-    const tagById = new Map(tags.map((t) => [t.id, t]));
+    const tagById = (id) => tags.find((t) => t.id === id);
     const teamById = new Map(teams.map((t) => [t.id, t]));
     // gelöschte Tags/Teams nicht mehr als Filter mitschleppen
-    for (const id of [...filters.tags]) if (!tagById.has(id)) filters.tags.delete(id);
+    for (const id of [...filters.tags]) if (!tagById(id)) filters.tags.delete(id);
     for (const id of [...filters.teams]) if (!teamById.has(id)) filters.teams.delete(id);
 
     if (!all.length) {
@@ -93,12 +94,7 @@ export const libraryPage = {
       chip(`data-lib="surface" data-value="${esc(k)}"`, k, filters.surface === k)).join('');
     const teamChips = teams.map((t) =>
       chip(`data-lib="team" data-value="${esc(t.id)}"`, t.name, filters.teams.has(t.id), t.color)).join('');
-    const tagBlocks = () => [...groups.map((g) => ({ group: g, list: tags.filter((t) => t.groupId === g.id) })),
-      { group: null, list: tags.filter((t) => !groups.some((g) => g.id === t.groupId)) }]
-      .filter((b) => b.list.length)
-      .map((b) => `<span class="tag-cluster">${b.group ? `<span class="tag-cluster__name">${esc(b.group.name)}</span>` : ''}`
-        + b.list.map((t) => chip(`data-lib="tag" data-value="${esc(t.id)}"`, t.name, filters.tags.has(t.id), tax.tagColor(t, groups))).join('')
-        + '</span>').join('');
+    const tagBlocks = () => tagFilterChips(taxo, filters.tags, 'data-lib="tag"');
     const select = (attr, label, options, value) => `<label class="mini-select"><span>${esc(label)}</span>`
       + `<select class="input input--sm" data-lib="${attr}">`
       + options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(l)}</option>`).join('')
@@ -138,10 +134,7 @@ export const libraryPage = {
         drill.ageGroup || null,
         drill.steps.length > 1 ? `${drill.steps.length} Schritte` : null,
       ].filter(Boolean).join(' · ');
-      const dTags = (drill.tags ?? []).map((id) => tagById.get(id)).filter(Boolean);
-      const pills = dTags.slice(0, 3).map((t) =>
-        `<span class="tag-pill" style="--tag:${esc(tax.tagColor(t, groups))}">${esc(t.name)}</span>`).join('')
-        + (dTags.length > 3 ? `<span class="tag-pill tag-pill--more">+${dTags.length - 3}</span>` : '');
+      const pills = tagPills(drill.tags, taxo);
       const dTeams = (drill.teams ?? []).map((id) => teamById.get(id)).filter(Boolean);
       const teamLine = dTeams.length
         ? `<span class="drill-card__teams">${dTeams.map((t) => `<span class="team-dot" style="background:${esc(t.color)}"></span>${esc(t.name)}`).join(', ')}</span>`
@@ -173,7 +166,7 @@ export const libraryPage = {
       const q = filters.q.trim().toLowerCase();
       if (q) {
         const hay = [d.name, d.description, d.coachingPoints,
-          ...(d.tags ?? []).map((id) => tagById.get(id)?.name),
+          ...(d.tags ?? []).map((id) => tagById(id)?.name),
           ...(d.teams ?? []).map((id) => teamById.get(id)?.name)]
           .filter(Boolean).join(' ').toLowerCase();
         if (!q.split(/\s+/).every((word) => hay.includes(word))) return false;
@@ -222,54 +215,11 @@ export const libraryPage = {
       update();
     }
 
-    /** Ausgewählten Drills Tags hinzufügen oder entfernen (neue Tags lassen sich direkt anlegen). */
     async function bulkTags() {
-      if (!picked.size || !requireEdit()) return;
-      const chosen = all.filter((d) => picked.has(d.id));
-      const count = (id) => chosen.filter((d) => d.tags?.includes(id)).length;
-      const option = (t) => `<label class="check-row bulk-tag"><input type="checkbox" name="tag-${esc(t.id)}" value="1">`
-        + `<span class="tag-pill" style="--tag:${esc(tax.tagColor(t, groups))}">${esc(t.name)}</span>`
-        + `<span class="bulk-tag__count">${count(t.id) ? `bei ${count(t.id)} von ${chosen.length}` : ''}</span></label>`;
-      const blocks = [...groups.map((g) => ({ name: g.name, list: tags.filter((t) => t.groupId === g.id) })),
-        { name: groups.length ? 'Ohne Gruppe' : '', list: tags.filter((t) => !groups.some((g) => g.id === t.groupId)) }]
-        .filter((b) => b.list.length)
-        .map((b) => `<div class="bulk-tags__group">${b.name ? `<div class="field__label">${esc(b.name)}</div>` : ''}${b.list.map(option).join('')}</div>`)
-        .join('');
-      const result = await formDialog({
-        title: `Tags für ${chosen.length} ${chosen.length === 1 ? 'Drill' : 'Drills'}`,
-        body: `<div class="bulk-tags__mode" role="radiogroup" aria-label="Aktion">`
-          + `<label class="check-row"><input type="radio" name="mode" value="add" checked><span>Hinzufügen</span></label>`
-          + `<label class="check-row"><input type="radio" name="mode" value="remove"><span>Entfernen</span></label></div>`
-          + `<div class="bulk-tags">${blocks || '<p class="field__hint">Noch keine Tags vorhanden.</p>'}</div>`
-          + `<label class="field"><span class="field__label">Neuer Tag (wird angelegt und hinzugefügt)</span>`
-          + `<input class="input" type="text" name="newTag" placeholder="z. B. 2gg1" autocomplete="off"></label>`,
-        confirmLabel: 'Übernehmen',
-      });
-      if (!result) return;
-      const v = result.values;
-      const ids = tags.filter((t) => v[`tag-${t.id}`] === '1').map((t) => t.id);
-      const remove = v.mode === 'remove';
-      const newName = String(v.newTag ?? '').trim();
-      if (newName && !remove) {
-        const tag = await tax.createTag(newName);
-        if (!tagById.has(tag.id)) { tags.push(tag); tagById.set(tag.id, tag); }
-        ids.push(tag.id);
-      }
-      if (!ids.length) { toast('Keine Tags gewählt'); return; }
-      const now = new Date().toISOString();
-      const changed = [];
-      for (const d of chosen) {
-        const before = d.tags ?? [];
-        const after = remove ? before.filter((id) => !ids.includes(id)) : [...new Set([...before, ...ids])];
-        if (after.length === before.length && after.every((id, i) => id === before[i])) continue;
-        d.tags = after;
-        d.updatedAt = now;
-        changed.push(d);
-      }
-      if (changed.length) await store.drills.putAll(changed);
-      toast(`${changed.length} ${changed.length === 1 ? 'Drill' : 'Drills'} geändert`);
-      // neuer Tag soll auch in den Filtern erscheinen
-      if (newName) slot.querySelector('[data-slot="tag-filters"]').innerHTML = row('Tags', tagBlocks(), ' filter-row--tags');
+      const items = all.filter((d) => picked.has(d.id));
+      if (!(await assignTags({ items, noun: ['Drill', 'Drills'], collection: store.drills, taxo }))) return;
+      // ein neuer Tag soll auch in den Filtern erscheinen
+      if (tags.length) slot.querySelector('[data-slot="tag-filters"]').innerHTML = row('Tags', tagBlocks(), ' filter-row--tags');
       update();
     }
 

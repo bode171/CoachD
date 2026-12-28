@@ -3,6 +3,8 @@
 
 import { surfaceLabel } from '../drill/model.js';
 import { stepSvg } from '../drill/render.js';
+import { COLS, ROWS } from './arrange.js';
+import { GOAL_RATIO, goalSvg, targetsOf, targetsText } from '../drill/targets.js';
 import { surfaceView } from '../drill/rink.js';
 import { addMinutes, totalMinutes } from '../plan/model.js';
 import { branding } from '../branding.js';
@@ -66,6 +68,9 @@ const textEl = (x, y, str, { size = 10, bold = false, color = C.text, anchor = '
   + `${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''}>${esc(str)}</text>`;
 const r = (n) => Math.round(n * 100) / 100;
 
+/** Höhe des kleinen Tors mit den Schusszielen. */
+const goalHeight = (size) => (size >= 10 ? 60 : 44);
+
 /**
  * Abschnitte (Beschreibung, Coaching Points, Notiz) in eine Spalte setzen.
  * Liefert { svg, height }; was nicht passt, wird mit „…“ gekürzt.
@@ -77,10 +82,23 @@ function sections(list, x, y, width, maxHeight, size) {
   let cy = y;
   const bottom = y + maxHeight;
   for (const sec of list) {
-    if (cy + labelSize + lh > bottom + 0.5) break;
+    if (sec.targets && cy + labelSize + 4 + goalHeight(size) > bottom + 0.5) continue;
+    if (cy + labelSize + 4 + lh > bottom + 0.5) break;
     cy += labelSize;
     svg += textEl(x, cy, sec.label.toUpperCase(), { size: labelSize, bold: true, color: C.light });
     cy += 4;
+    if (sec.targets) {
+      const gh = goalHeight(size);
+      const gw = gh * GOAL_RATIO;
+      svg += goalSvg(sec.targets).replace('<svg ', `<svg x="${r(x)}" y="${r(cy)}" width="${r(gw)}" height="${r(gh)}" `);
+      // Legende daneben, soweit Platz ist – die Nummern im Tor sagen schon alles
+      if (width - gw > 60) {
+        wrap(targetsText(sec.targets), size, width - gw - 8).slice(0, Math.floor(gh / lh))
+          .forEach((line, i) => { svg += textEl(x + gw + 8, cy + lh * (i + 0.78), line, { size }); });
+      }
+      cy += gh + 8;
+      continue;
+    }
     const items = sec.bullets
       ? sec.text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => ({ lines: wrap(s, size, width - 10), bullet: true }))
       : [{ lines: wrap(sec.text, size, width), bullet: false }];
@@ -111,6 +129,7 @@ function sectionsHeight(list, width, size) {
   const labelSize = Math.max(7, size - 2);
   let h = 0;
   for (const sec of list) {
+    if (sec.targets) { h += labelSize + 4 + goalHeight(size) + 8; continue; }
     const lines = sec.bullets
       ? sec.text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).reduce((n, s) => n + wrap(s, size, width - 10).length, 0)
       : wrap(sec.text, size, width).length;
@@ -122,6 +141,7 @@ function sectionsHeight(list, width, size) {
 function blockSections(block) {
   const d = block.drill;
   const list = [];
+  if (block.targets?.length) list.push({ label: 'Schussziele', targets: block.targets });
   if (d?.description?.trim()) list.push({ label: 'Beschreibung', text: d.description.trim() });
   if (d?.coachingPoints?.trim()) list.push({ label: 'Coaching Points', text: d.coachingPoints.trim(), bullets: true });
   if (block.note?.trim()) list.push({ label: 'Notiz', text: block.note.trim() });
@@ -286,16 +306,40 @@ function drawScale(steps, w, h) {
   return best;
 }
 
+/** Mehrspaltig (ab 4 pro Seite): Zeichnung, rechts daneben das kleine Tor, darunter die Texte. */
+function narrowBody(block, x, y, w, h, id) {
+  const steps = block.drill?.steps ?? [];
+  const list = blockSections({ ...block, targets: null });
+  const size = w > 220 ? 8.5 : 7.5;
+  const gw = block.targets?.length ? w * 0.27 : 0;
+  const gh = gw / GOAL_RATIO;
+  const right = list.filter((s) => s.label === 'Coaching Points');
+  const left = list.filter((s) => s.label !== 'Coaching Points');
+  const cols = left.length && right.length && w > 220 ? [left, right] : [list];
+  const cw = (w - 12 * (cols.length - 1)) / cols.length;
+  const textH = list.length ? Math.max(...cols.map((c) => sectionsHeight(c, cw, size))) + 8 : 0;
+  const drawn = drawSteps(steps, x, y, w - (gw ? gw + 8 : 0), Math.max(h * 0.5, h - textH), id, gw ? 'start' : 'center', block.drill?.images);
+  let svg = drawn.svg;
+  if (gw) {
+    svg += goalSvg(block.targets).replace('<svg ', `<svg x="${r(x + w - gw)}" y="${r(y + Math.max(0, (drawn.height - gh) / 2))}" width="${r(gw)}" height="${r(gh)}" `);
+  }
+  const ty = y + Math.max(drawn.height, gh) + 8;
+  cols.forEach((c, i) => { svg += sections(c, x + i * (cw + 12), ty, cw, y + h - ty, size).svg; });
+  return svg;
+}
+
 /**
  * Kompakt (2–3 pro Seite). Je nach Fläche wird die Zeichnung größer, wenn sie
  * links neben den Texten steht (hohe Flächen) oder über die volle Breite darüber (breite Flächen).
  */
 function compactBlock(block, x, y, w, h, id) {
-  let svg = titleRow(block, x, y + 13, w, 12.5);
-  svg += textEl(x + (block.index ? 12.5 * 1.5 + 8 : 0), y + 26, metaLine(block), { size: 8, color: C.gray });
+  const titleSize = w > 300 ? 12.5 : w > 220 ? 10.5 : 8.5; // schmale Spalten: Name soll ganz draufpassen
+  let svg = titleRow(block, x, y + 13, w, titleSize);
+  svg += textEl(x + (block.index ? titleSize * 1.5 + 8 : 0), y + 26, metaLine(block), { size: 8, color: C.gray });
   const top = y + 34;
   const bodyH = h - 34;
   const steps = block.drill?.steps ?? [];
+  if (w <= 400) return svg + narrowBody(block, x, top, w, bodyH, id);
   const list = blockSections(block);
   const size = 8.5;
   if (!list.length) {
@@ -353,15 +397,22 @@ export function autoPerPage(count) {
   return 3;
 }
 
+/** „Alles auf 1 Seite“: so viele Drills passen lesbar auf ein Blatt. */
+export const MAX_PER_PAGE = 12;
+
 /**
- * doc: { title, subtitle, notes, blocks: [{ index, time, minutes, drill, note }] }
- * perPage: 1, 2 oder 3. Liefert [{ width, height, svg }].
+ * doc: { title, subtitle, notes, blocks: [{ index, time, minutes, drill, note, targets }] }
+ * perPage: 1 bis MAX_PER_PAGE; ab 4 stehen die Drills in zwei, ab 9 in drei Spalten. Liefert [{ width, height, svg, area }].
+ * boxes: selbst angeordnet (Map Block-ID → Platz, siehe arrange.js), dann immer Hochformat.
  */
-export function buildPages(doc, perPage) {
+export function buildPages(doc, perPage, boxes = null) {
   const raw = [];
   const blocks = doc.blocks;
   if (!blocks.length) {
     raw.push({ orient: 'portrait', blocks: [] });
+  } else if (boxes) {
+    const count = Math.max(...[...boxes.values()].map((b) => b.p)) + 1;
+    for (let p = 0; p < count; p += 1) raw.push({ orient: 'portrait', blocks: blocks.filter((b) => boxes.get(b.id).p === p) });
   } else if (perPage === 1) {
     blocks.forEach((b) => raw.push({ orient: orientationFor(b), blocks: [b] }));
   } else {
@@ -382,20 +433,35 @@ export function buildPages(doc, perPage) {
       noteLines.forEach((line, i) => { body += textEl(MARGIN + 10, top + 9 + i * 12, line, { size: 9, color: C.gray }); });
       top += nh + 10;
     }
+    // Raster für „Selbst anordnen“: rechts und unten gehört je ein Abstand zum Platz
+    const area = { x: MARGIN, y: top, w: cw + 18, h: bottom - top + 16, gap: 18, vgap: 16 };
     if (!pg.blocks.length) {
       body += textEl(W / 2, top + 60, 'Noch keine Drills im Plan.', { size: 12, color: C.light, anchor: 'middle' });
+    } else if (boxes) {
+      pg.blocks.forEach((b, i) => {
+        const box = boxes.get(b.id);
+        const x = area.x + (box.x / COLS) * area.w;
+        const y = area.y + (box.y / ROWS) * area.h;
+        const w = (box.w / COLS) * area.w - area.gap;
+        const h = (box.h / ROWS) * area.h - area.vgap;
+        if (box.y > 0) body += `<line x1="${r(x)}" y1="${r(y - 7)}" x2="${r(x + w)}" y2="${r(y - 7)}" stroke="${C.line}" stroke-width="0.6"/>`;
+        body += (box.w === COLS && box.h >= 18 ? largeBlock : compactBlock)(b, x, y, w, h, `pdf${p}-${i}`);
+      });
     } else if (perPage === 1 || doc.blocks.length === 1) {
       body += largeBlock(pg.blocks[0], MARGIN, top, cw, bottom - top, `pdf${p}-0`);
     } else {
-      const slot = (bottom - top) / perPage;
+      const cols = perPage <= 3 ? 1 : perPage <= 8 ? 2 : 3;
+      const gap = 18;
+      const colW = (cw - gap * (cols - 1)) / cols;
+      const slot = (bottom - top) / Math.ceil(perPage / cols);
       pg.blocks.forEach((b, i) => {
-        const by = top + i * slot;
-        if (i > 0) body += `<line x1="${MARGIN}" y1="${r(by - 7)}" x2="${r(W - MARGIN)}" y2="${r(by - 7)}" stroke="${C.line}" stroke-width="0.6"/>`;
-        body += compactBlock(b, MARGIN, by, cw, slot - 16, `pdf${p}-${i}`);
+        const by = top + Math.floor(i / cols) * slot;
+        if (i >= cols && i % cols === 0) body += `<line x1="${MARGIN}" y1="${r(by - 7)}" x2="${r(W - MARGIN)}" y2="${r(by - 7)}" stroke="${C.line}" stroke-width="0.6"/>`;
+        body += compactBlock(b, MARGIN + (i % cols) * (colW + gap), by, colW, slot - 16, `pdf${p}-${i}`);
       });
     }
     body += footer(W, H, p + 1, raw.length);
-    return { width: W, height: H, svg: pageSvg(W, H, body) };
+    return { width: W, height: H, svg: pageSvg(W, H, body), area };
   });
 }
 
@@ -413,11 +479,14 @@ export function planDoc(plan, drillsById, teamName) {
   let at = 0;
   const blocks = plan.items.map((item, i) => {
     const block = {
+      id: item.id,
+      box: item.box ?? null,
       index: i + 1,
       time: plan.startTime ? addMinutes(plan.startTime, at) : '',
       minutes: Number(item.minutes) || 0,
       drill: drillsById.get(item.drillId) ?? null,
       note: item.note ?? '',
+      targets: targetsOf(item, drillsById.get(item.drillId)),
     };
     at += block.minutes;
     return block;
@@ -428,5 +497,5 @@ export function planDoc(plan, drillsById, teamName) {
 export function drillDoc(drill) {
   const surfaces = [...new Set(drill.steps.map((s) => surfaceLabel(s.surface, s)))];
   const subtitle = ['Drill', surfaces.join(', '), drill.duration ? `${drill.duration} Min.` : '', drill.ageGroup].filter(Boolean).join('  ·  ');
-  return { title: drill.name || 'Ohne Namen', subtitle, notes: '', blocks: [{ index: null, time: '', minutes: 0, drill, note: '', bare: true }] };
+  return { title: drill.name || 'Ohne Namen', subtitle, notes: '', blocks: [{ index: null, time: '', minutes: 0, drill, note: '', targets: targetsOf(null, drill), bare: true }] };
 }

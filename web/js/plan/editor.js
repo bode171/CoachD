@@ -4,6 +4,8 @@
 import { icon } from '../icons.js';
 import * as store from '../store.js';
 import * as tax from '../taxonomy.js';
+import { mountTagPicker } from '../tag-tools.js';
+import { openAddDialog } from './add-dialog.js';
 import { confirmDialog, esc, formDialog, toast } from '../ui.js';
 import { createDocSession } from '../doc-session.js';
 import { openPdfExport } from '../pdf/export.js';
@@ -11,6 +13,7 @@ import { planDoc } from '../pdf/layout.js';
 import { sharePlan } from '../exchange.js';
 import { surfaceLabel, upgradeDrill } from '../drill/model.js';
 import { stepSvg } from '../drill/render.js';
+import { editTargets, targetsButton, targetsOf } from '../drill/targets.js';
 import {
   addMinutes, duplicatePlan, goalieCheck, itemGoalieLoad, newItem, planFromTemplate, templateFromPlan, totalMinutes,
 } from './model.js';
@@ -60,12 +63,16 @@ function layoutHtml(plan, teams) {
       <main class="plan-main" data-slot="main">
         <div class="plan-sheet">
           ${plan.isTemplate ? '<div class="plan-badge">Vorlage</div>' : ''}
-          <input class="plan-name" data-pf="name" aria-label="Name des Plans" placeholder="Name des Plans" autocomplete="off">
+          <div class="plan-sheet__head">
+            <input class="plan-name" data-pf="name" aria-label="Name des Plans" placeholder="Name des Plans" autocomplete="off">
+            <button type="button" class="btn btn--primary" data-pe="open-add">${icon('plus', 18)}<span>Hinzufügen</span></button>
+          </div>
           <div class="plan-fields">
             ${dated}
             ${field('Beginn', '<input class="input" type="time" data-pf="startTime">')}
             ${field('Eiszeit (Min.)', '<input class="input" type="number" min="0" max="300" inputmode="numeric" data-pf="iceTime">')}
           </div>
+          <div class="field plan-tags"><span class="field__label">Tags</span><div class="tag-picker" data-slot="tag-picker"></div></div>
           ${field('Notizen', '<textarea class="input textarea" rows="2" data-pf="notes" placeholder="Ziele, Material, Hinweise ans Trainerteam …"></textarea>', 'plan-notes')}
         </div>
         <div class="plan-summary" data-slot="summary"></div>
@@ -102,7 +109,8 @@ export async function mountPlanEditor(root, planId) {
   }
   const plan = storedPlan;
   plan.items ??= [];
-  const FIELDS = ['name', 'date', 'teamId', 'startTime', 'iceTime', 'notes', 'items'];
+  plan.tags ??= [];
+  const FIELDS = ['name', 'date', 'teamId', 'tags', 'startTime', 'iceTime', 'notes', 'items'];
 
   // ── Sichern (erst mit „Sichern“, vorher nur Notfall-Entwurf) ──
   let deleted = false;
@@ -214,6 +222,7 @@ export async function mountPlanEditor(root, planId) {
     Object.assign(plan, JSON.parse(snap));
     renderAll();
     renderFields();
+    renderTags();
     scheduleSave();
   }
   const undo = () => { if (undoStack.length) { redoStack.push(snapshot()); restore(undoStack.pop()); } };
@@ -275,7 +284,8 @@ export async function mountPlanEditor(root, planId) {
       + `<div class="plan-item__thumb">${drill.steps[0] ? stepSvg(drill.steps[0], `pi${index}`, drill.images) : ''}</div>`
       + `<div class="plan-item__main"><a class="plan-item__name" href="#/drill/${encodeURIComponent(drill.id)}" title="Drill öffnen">${esc(drill.name || 'Ohne Namen')}</a>`
       + `<div class="plan-item__meta">${esc(drillMeta(drill))}${goalie}</div>`
-      + `<input class="plan-item__note" data-item-note="${esc(item.id)}" value="${esc(item.note ?? '')}" placeholder="Notiz für diesen Drill" autocomplete="off"></div>`
+      + `<input class="plan-item__note" data-item-note="${esc(item.id)}" value="${esc(item.note ?? '')}" placeholder="Notiz für diesen Drill" autocomplete="off">`
+      + `${targetsButton(targetsOf(item, drill), `data-pe="targets" data-id="${esc(item.id)}"`)}</div>`
       + `<div class="stepper" role="group" aria-label="Minuten">`
       + `<button type="button" data-pe="minus" data-id="${esc(item.id)}" aria-label="Eine Minute weniger">${icon('minus', 14)}</button>`
       + `<input type="number" min="0" max="180" inputmode="numeric" data-item-min="${esc(item.id)}" value="${minutes}" aria-label="Minuten">`
@@ -288,7 +298,8 @@ export async function mountPlanEditor(root, planId) {
     if (!plan.items.length) {
       slots.items.innerHTML = '<li class="plan-empty">'
         + `<div class="plan-empty__icon">${icon('drills', 28)}</div><div class="plan-empty__title">Noch keine Drills im Plan</div>`
-        + '<div class="plan-empty__text">Zieh Drills aus der Bibliothek hierher oder tippe dort auf +.</div></li>';
+        + '<div class="plan-empty__text">Such nach Drills und Plans oder zieh Drills aus der Bibliothek hierher.</div>'
+        + `<button type="button" class="btn btn--primary" data-pe="open-add">${icon('plus', 18)}<span>Hinzufügen</span></button></li>`;
       return;
     }
     let t = 0;
@@ -366,6 +377,20 @@ export async function mountPlanEditor(root, planId) {
     mutate(() => { plan.items.splice(index, 0, newItem(drill)); });
     toast(`„${drill.name || 'Drill'}“ hinzugefügt`);
   }
+  /** Fenster mit Suche, Tags und großer Vorschau für Drills und andere Plans. */
+  let closeAdd = null;
+  async function openAdd() {
+    hidePreview();
+    const plans = (await store.plans.all()).filter((p) => p.id !== plan.id);
+    if (!host.isConnected || document.querySelector('.dialog-backdrop')) return;
+    closeAdd = openAddDialog({
+      drills,
+      plans,
+      taxo,
+      countInPlan: (id) => plan.items.filter((it) => it.drillId === id).length,
+      add: (items) => mutate(() => { plan.items.push(...items); }),
+    });
+  }
   function moveItem(id, toIndex) {
     const from = plan.items.findIndex((it) => it.id === id);
     if (from < 0) return;
@@ -373,6 +398,20 @@ export async function mountPlanEditor(root, planId) {
       const [item] = plan.items.splice(from, 1);
       plan.items.splice(Math.max(0, Math.min(toIndex, plan.items.length)), 0, item);
     });
+  }
+  /** Schussziele nur für diesen Plan; ohne eigene gelten die des Drills. */
+  async function changeTargets(id) {
+    const item = findItem(id);
+    if (!item) return;
+    const drill = drills.get(item.drillId);
+    const answer = await editTargets({
+      list: targetsOf(item, drill),
+      hint: 'Blick des Schützen. Tippe die Ziele in der Reihenfolge der Schüsse an. Gilt nur für diesen Plan.',
+      resetLabel: item.targets ? 'Wie im Drill' : '',
+    });
+    const current = findItem(id);
+    if (!answer || !current || !host.isConnected) return;
+    mutate(() => { if (answer === 'reset') delete current.targets; else current.targets = answer; });
   }
   function setMinutes(id, value) {
     const item = findItem(id);
@@ -388,7 +427,10 @@ export async function mountPlanEditor(root, planId) {
   function exportPdf(print = false) {
     const team = plan.teamId ? teamById.get(plan.teamId)?.name ?? '' : '';
     const fileName = [plan.isTemplate ? 'Vorlage' : plan.date, plan.name || 'Plan'].filter(Boolean).join(' ');
-    openPdfExport({ doc: planDoc(plan, drills, team), fileName, allowLayout: true, print });
+    openPdfExport({ doc: planDoc(plan, drills, team), fileName, allowLayout: true, print,
+      onArrange: (boxes) => mutate(() => {
+        for (const item of plan.items) { if (boxes) item.box = boxes.get(item.id); else delete item.box; }
+      }) });
   }
 
   async function deletePlan() {
@@ -700,6 +742,8 @@ export async function mountPlanEditor(root, planId) {
       case 'from-template': planFromThisTemplate(); break;
       case 'toggle-library': hidePreview(); editorEl.classList.toggle('is-library-open'); break;
       case 'add': addDrill(id); break;
+      case 'open-add': openAdd(); break;
+      case 'targets': changeTargets(id); break;
       case 'remove': mutate(() => { plan.items = plan.items.filter((it) => it.id !== id); }); break;
       case 'minus': setMinutes(id, (Number(findItem(id)?.minutes) || 0) - 1); break;
       case 'plus': setMinutes(id, (Number(findItem(id)?.minutes) || 0) + 1); break;
@@ -780,11 +824,17 @@ export async function mountPlanEditor(root, planId) {
   }
   document.addEventListener('keydown', onKeyDown);
 
+  const renderTags = mountTagPicker($('[data-slot="tag-picker"]'), {
+    taxo,
+    getIds: () => plan.tags,
+    toggle: (id) => mutate(() => { plan.tags = plan.tags.includes(id) ? plan.tags.filter((t) => t !== id) : [...plan.tags, id]; }),
+  });
   renderFields();
   renderAll();
   if (draft) session.markDirty(); else $('[data-pe="save"]').disabled = true;
 
   return () => {
+    closeAdd?.();
     endDrag(false);
     hidePreview();
     document.removeEventListener('pointerdown', onAnyPointerDown, true);
